@@ -215,6 +215,38 @@ def content_line(v: dict, scene: str, hook: str) -> str:
     return line if line.endswith("。") else line + "。"
 
 
+def measure_line(v: dict, hn: dict | None = None) -> str:
+    """【实测量测】行：未采集的统计写「未实测」，绝不印成 0（伪实测）。
+
+    dataset 里 cuts / silences 为 null 表示该条没跑过 ffmpeg 实测（手动片源、
+    只补了 title/duration 的条目）。旧实现直接 len([]) 得出「硬切 0 处、
+    静音 0 段」，把「没测」冒充成「测了是 0」。
+
+    AI 生成片段的帧间差异低于 0.25 场景阈值，ffmpeg 会漏掉真实硬切，
+    而 0.5s 逐格识读能看见——两者不一致时并列写出，以逐格为准，
+    绝不能在同一份文档里一边说「硬切 0 处」一边列出 4 个切点。
+    """
+    if hn is None:
+        hn = sp.half_notes().get(v.get("id")) or {}
+    cuts_raw = v.get("cuts")
+    cuts = cuts_raw.get("0.25") if isinstance(cuts_raw, dict) else None
+    sil = v.get("silences")
+    views = f"{v['view_count']} 播放" if v.get("view_count") is not None else "播放未采集"
+    likes = f"{v['like_count']} 赞" if v.get("like_count") is not None else "赞未采集"
+    cmts = f"{v['comment_count']} 评" if v.get("comment_count") is not None else "评未采集"
+    note_cuts = hn.get("cuts") or []
+    if cuts is None:
+        cut_txt = "0.25 场景阈值未实测"
+    elif note_cuts and len(note_cuts) > len(cuts):
+        cut_txt = (f"0.25 场景阈值实测 {len(cuts)} 处、0.5s 逐格识读 {len(note_cuts)} 处切镜"
+                   "（AI 生成帧间差异小，场景阈值会漏检，以逐格为准）")
+    else:
+        cut_txt = f"0.25 阈值硬切 {len(cuts)} 处"
+    sil_txt = f"0.25s 以上静音 {len(sil)} 段" if sil is not None else "0.25s 以上静音未实测"
+    return (f"【实测量测】{float(v.get('duration') or 0):.2f}s · {views} · {likes} · {cmts}；"
+            f"{cut_txt}，{sil_txt}。")
+
+
 def content_detail(v: dict, scene: str, hook: str) -> str:
     """逐秒网格图识读 + 实测量测 → 分模块的内容详解（不给推理链）。"""
     hn = sp.half_notes().get(v["id"])
@@ -225,16 +257,21 @@ def content_detail(v: dict, scene: str, hook: str) -> str:
             f"{b.get('from','')}–{b.get('to','')} {b.get('action','')}" for b in hn["beats"])
         subs = " → ".join(f"{x.get('t','')}「{x.get('text','')}」" for x in hn.get("subtitles") or [])
         lens = "、".join(hn.get("cuts") or [])
+        ip_pub = []
+        if (hn.get("ip") or "").strip():
+            ip_pub.append(f"【角色 IP】{hn['ip'].strip().rstrip('。')}。")
+        if hn.get("topics"):
+            ip_pub.append("【发布话题】" + " ".join(
+                t if str(t).startswith("#") else f"#{t}" for t in hn["topics"]) + "。")
         return "\n".join([
             f"【场景与角色】{hn.get('scene','')}；{hn.get('roles','')}；"
             f"可见道具：{hn.get('props','')}。",
+            *ip_pub,
             f"【剧情推进】{beats}。",
             f"【字幕对白】{subs}。" if subs else "【字幕对白】画面有内嵌中文字幕，逐格读不清。",
             f"【镜头与收尾】{'固定机位，' + lens + ' 硬切' if lens else '固定机位一镜到底'}；"
             f"钩子：{hn.get('hook','')}；{hn.get('ending','')}。",
-            f"【实测量测】{float(v.get('duration') or 0):.2f}s · {v.get('view_count') or 0} 播放 · "
-            f"{v.get('like_count') or 0} 赞 · {v.get('comment_count') or 0} 评；"
-            f"0.25 阈值硬切 {len(cuts)} 处，0.25s 以上静音 {len(sil)} 段。",
+            measure_line(v),
         ])
     n = sp.notes().get(v["id"], {})
     sub = n.get("subtitle") or ""
@@ -249,9 +286,7 @@ def content_detail(v: dict, scene: str, hook: str) -> str:
         f"【镜头与收尾】{n.get('shot') or '固定机位近景'}；"
         f"{n.get('expression') or '夸张'}表情；"
         f"{n.get('ending') or ENDINGS.get(hook, '翻车收尾')}。",
-        f"【实测量测】{float(v.get('duration') or 0):.2f}s · {v.get('view_count') or 0} 播放 · "
-        f"{v.get('like_count') or 0} 赞 · {v.get('comment_count') or 0} 评；"
-        f"0.25 阈值硬切 {len(cuts)} 处，0.25s 以上静音 {len(sil)} 段。",
+        measure_line(v),
     ]
     return "\n".join(lines)
 
@@ -454,19 +489,27 @@ def build_markdown(dataset: dict, result: dict | None = None, *, write_svml: boo
     """精简交付：一张表 + 2.0 投喂版 + 完整逆向档案，不写来源与推理链。"""
     result = result or build(dataset, write_svml=write_svml)
     by_id = {a["id"]: a for a in result["videos"]}
-    s = dataset.get("stats", {})
     clean = lambda x: str(x).replace("|", "\\|").replace("\n", " ")
+    # 表头合计必须现算：dataset["stats"]["total_views"] 是采集期快照，手动片源/补数据后恒为 0
+    _views = [v["view_count"] for v in dataset["videos"] if v.get("view_count") is not None]
+    if _views:
+        head = (f"{len(dataset['videos'])} 条 · 合计 {sum(_views) / 10000:.1f} 万播放"
+                + ("" if len(_views) == len(dataset["videos"]) else f"（{len(_views)}/{len(dataset['videos'])} 条有播放数据）")
+                + " · ")
+    else:
+        head = f"{len(dataset['videos'])} 条 · 播放量未采集 · "
     lines = [
         "# 对标原视频 · Seedance 2.0 投喂版 + 完整逆向档案", "",
-        f"{len(dataset['videos'])} 条 · 合计 {s.get('total_views', 0) / 10000:.1f} 万播放 · "
-        "两版提示词：投喂版可直接粘贴，档案版供人读与二次改编", "",
+        head + "两版提示词：投喂版可直接粘贴，档案版供人读与二次改编", "",
         "| # | 视频 | 时长 | 播放 | 内容 | 爆点 |",
         "|---|---|---|---|---|---|",
     ]
     for i, v in enumerate(dataset["videos"], 1):
         a = by_id.get(v["id"], {})
+        play = v.get("view_count")
         lines.append(
-            f"| {i:02d} | {clean(v.get('clean_title') or v.get('title') or '')} | {(v.get('duration') or 0):.1f}s | {v.get('view_count') or 0} | "
+            f"| {i:02d} | {clean(v.get('clean_title') or v.get('title') or '')} | {(v.get('duration') or 0):.1f}s | "
+            f"{play if play is not None else '未采集'} | "
             f"{clean(a.get('content',''))} | {clean(a.get('hook_short',''))} |"
         )
     lines += ["", "## 一、Seedance 2.0 投喂版（官方方言 · 无时间戳 · 可直接粘贴）", ""]

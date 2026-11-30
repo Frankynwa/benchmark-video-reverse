@@ -52,6 +52,8 @@ def norm(x: dict) -> dict:
         "id": str(x.get("id") or ""),
         "scene": str(x.get("scene") or ""),
         "roles": str(x.get("roles") or ""),
+        "ip": str(x.get("ip") or ""),
+        "topics": [str(t) for t in (x.get("topics") or []) if str(t).strip()],
         "props": str(x.get("props") or ""),
         "subtitles": subs,
         "beats": beats,

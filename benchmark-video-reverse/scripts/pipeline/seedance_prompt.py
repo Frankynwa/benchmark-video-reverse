@@ -58,6 +58,10 @@ def _speaker(who: str) -> str:
     主体，避免错标直接写进提示词的 {XX用中文说:...}。
     """
     w = (who or "").strip()
+    # 「画外男声/画外女声/店员在画外」是确有台词的场外声源，先按画外音保留，
+    # 不要被下面的拍摄者规则吞成「画面角色」（第一人称系列里男朋友全程在画外说话）。
+    if "画外" in w or re.search(r"男声|女声", w):
+        return "画外音"
     if not w or re.search(r"拍摄者|手机持有者|举手机|录像者|镜头持有者|举着手机", w) or "微信消息" in w:
         # 错标主体（拍录者的手/屏幕消息）回退通用主体，不冒充具体角色说话
         return "画面角色"
@@ -65,8 +69,6 @@ def _speaker(who: str) -> str:
     # 「{摊位标语（画外）用中文说:…}」这种明显错误的提示词。
     # 正常数据应在 check_speakers.py 里已修正，这里只作最后一道防线。
     if re.search(r"标语|招牌|横幅|字幕|文字|消息|拟声|音效|道具|标签", w):
-        return "画外音"
-    if "画外" in w:
         return "画外音"
     return w
 
@@ -109,6 +111,70 @@ def clean_roles(raw: str) -> str:
     """识读的角色口吻归一成一句稳定的形象锚；无识读时中性兜底（不套示例剧人设）。"""
     raw = (raw or "").strip()
     return raw or "识读数据不足：角色设定以识读记录为准"
+
+
+# 纯外观名（黑企鹅 / 绿企鹅 / 企鹅娃娃 / 灰色恐龙…）不是角色名：
+# 观众认不出是谁、模型也没有锚，等于把 IP 自带的流量整段丢掉。
+_APPEARANCE_ONLY = re.compile(
+    r"^(?:[黑白绿粉蓝黄红灰金银紫橙]{1,2}色?)?"
+    r"(?:(?:企鹅|恐龙|娃娃|玩偶|小熊|猫咪|狗狗|机器人|角色)){1,2}"
+    r"\s*(?:[（(][^）)]*[）)])?$"
+)
+
+
+def is_appearance_only(roles: str) -> bool:
+    """判断 roles 是否只是「颜色+物种」的外观名。"""
+    for part in re.split(r"[、，,；;/]", roles or ""):
+        p = part.strip()
+        if p and _APPEARANCE_ONLY.match(p):
+            return True
+    return False
+
+
+def ip_line(hn: dict) -> str:
+    """角色 IP 溯源句：名字 + 出处 + 标志道具的梗。未溯源时不出句（不编造）。"""
+    ip = (hn.get("ip") or "").strip()
+    if not ip or "未溯源" in ip:
+        return ""
+    return f"角色身份（按此还原形象）：{ip.rstrip('。')}。"
+
+
+def publish_topics(v: dict, hn: dict) -> str:
+    """发布侧话题清单：这条片子能进哪个话题池，决定分发，不写进画面提示词。"""
+    tags = [str(t).strip() for t in (hn.get("topics") or []) if str(t).strip()]
+    if not tags:
+        tags = [str(t).strip() for t in (v.get("tags") or []) if str(t).strip()]
+    tags = [t if t.startswith("#") else f"#{t}" for t in tags]
+    return "发布话题：" + " ".join(dict.fromkeys(tags)) if tags else ""
+
+
+def scrub_timecodes(text: str) -> str:
+    """投喂版出口消洗：区间/单点绝对时间码与剥除后留下的碎片一并清掉。
+
+    识读文本里的时间码有三种形态，只剥 `<num>s` 会留下 `（24.0–）`、
+    `起双手持剑`、`（）` 这类碎片，直接进提示词会让 2.0 读到废词：
+      1. 区间：0.0s–3.0s / 24.0–25.5s / 27.6-31s（至少一侧带 s 单位才剥，
+         避免误伤「2-3 只」这类真实数量）
+      2. 单点：34.5s
+      3. 剥除残渣：空括号、括号内只剩数字或「起」、句首孤立的「起」
+    """
+    t = str(text or "")
+    # 区间：左侧带单位（0.0s–3.0s / 0.0s–3.0）
+    t = re.sub(r"[0-9]+(?:\.[0-9]+)?\s*s\s*[–—\-~至]\s*[0-9]+(?:\.[0-9]+)?\s*s?", "", t)
+    # 区间：仅右侧带单位（24.0–25.5s）
+    t = re.sub(r"[0-9]+(?:\.[0-9]+)?\s*[–—\-~至]\s*[0-9]+(?:\.[0-9]+)?\s*s", "", t)
+    # 单点（带单位）
+    t = re.sub(r"[0-9]+(?:\.[0-9]+)?\s*s", "", t)
+    # 括号内只剩数字/范围（区间右端被剥后留下的 `（24.0–）`）
+    t = re.sub(r"[（(]\s*[0-9]+(?:\.[0-9]+)?\s*[–—\-~]?\s*[）)]", "", t)
+    # 括号内只剩「起」或全空
+    t = re.sub(r"[（(]\s*[起在]?\s*[）)]", "", t)
+    # 句首/句读后孤立的「起」（34.5s起 → 起）
+    t = re.sub(r"(^|[，。；：、])\s*起", r"\1", t)
+    t = re.sub(r"([，。；、])\s+", r"\1", t)
+    t = re.sub(r"([，、；])\s*(?=[，、；])", "", t)
+    t = re.sub(r"([，。；、])\1+", r"\1", t)
+    return t
 
 
 def _pause(v: dict) -> tuple[float, float]:
@@ -178,7 +244,7 @@ def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) ->
     if not cams:
         cams = ["固定机位，不推不拉不摇不环绕"]
     if cuts:
-        ending_txt = (hn.get("ending") or "反转画面").replace("硬切后", "", 1)
+        ending_txt = ((hn.get("ending") or "反转画面").replace("硬切后", "", 1).strip("。； ，"))
         cams.append(f"结尾切到{ending_txt}，固定机位")
     camera = "".join(f"镜头{i + 1}：{c}；" for i, c in enumerate(cams[:7]))
 
@@ -193,7 +259,8 @@ def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) ->
                 else "<声音>人声对白为主，环境底噪轻；（音乐）全程无配乐，不新增音效。"))
 
     out = "\n".join([
-        f"{ref}@图片1{hero_tag} 作为首帧（人物 @图片1、场景 @图片1）。{hn.get('roles') or ''}。"
+        f"{ref}@图片1{hero_tag} 作为首帧（人物 @图片1、场景 @图片1）。"
+        f"{ip_line(hn)}{hn.get('roles') or ''}。"
         f"场景：{hn.get('scene') or ''}；可见道具：{hn.get('props') or ''}；"
         "自然光，柔和高光，竖屏手机短视频质感。",
         "",
@@ -207,10 +274,7 @@ def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) ->
         "不新增文字、水印、Logo、片头片尾；不出现写实人脸；不新增角色；不换场景。",
     ])
     # 投喂版出口消洗：识读文本里带的绝对时间码不进 2.0 提示词（响应镜头序号、不响应时间戳）
-    out = re.sub(r"[0-9]+(?:\.[0-9]+)?s", "", out)
-    out = re.sub(r"([，。；、])\s+", r"\1", out)
-    out = re.sub(r"([，、；])\s*(?=[，、；])", "", out)
-    return out
+    return scrub_timecodes(out)
 
 
 def build_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
@@ -235,6 +299,7 @@ def build_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
         "BASE",
         f"@图片1 作为角色与场景参考，完整保留画面中的{hn.get('roles') or ''}。"
         f"场景：{hn.get('scene') or ''}；可见道具：{hn.get('props') or ''}。",
+        *([ip_line(hn)] if ip_line(hn) else []),
         "",
         "COMPOSITION",
         f"{hn.get('scene') or ''}；角色与道具的空间关系保持不变。",
@@ -266,6 +331,9 @@ def build_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
         "HYGIENE",
         "保留原片已有的画面内中文对白字幕与道具文字；不新增文字、水印、Logo、片头片尾；"
         "不出现写实人脸；不做夸张形变与崩脸；不新增角色；不换场景。",
+        *(["", "PUBLISH / 发布侧", publish_topics(v, hn),
+           "（此段不进生成提示词，只决定发布时挂哪些话题，进入对应话题池）"]
+          if publish_topics(v, hn) else []),
     ])
 
 

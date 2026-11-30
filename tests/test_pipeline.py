@@ -145,6 +145,7 @@ class TestSeedancePrompts(unittest.TestCase):
         self.assertEqual(sp._speaker(""), "画面角色")            # 空主体不编造
         self.assertEqual(sp._speaker("拍摄者（手机持有者）"), "画面角色")  # 错标主体回退，不冒充说话
         self.assertEqual(sp._speaker("店员在画外"), "画外音")      # 画外统一
+        self.assertEqual(sp._speaker("画外男声（拍摄者）"), "画外音")  # 场外男声确有台词，不能被吞成画面角色
         self.assertEqual(sp._speaker("角色甲"), "角色甲")          # 正常主体保留
         blob = sp.build_strict_from_half(dict(self.V), json.loads(json.dumps(self.HN)))
         self.assertNotIn("企鹅娃娃", blob)
@@ -279,5 +280,137 @@ class TestAppRoutes(unittest.TestCase):
         self.assertGreater(len(body), 10)
 
 
+class TestTimecodeScrub(unittest.TestCase):
+    """投喂版契约：绝对时间码及其剥除残渣一律不能出现在 strict 提示词里。"""
+
+    def _scrub(self, s):
+        import seedance_prompt as sp
+        return sp.scrub_timecodes(s)
+
+    def test_range_and_point(self):
+        self.assertEqual(self._scrub("从乌云坠落（24.0–25.5s）；切山门（26.0s）"), "从乌云坠落；切山门")
+        self.assertEqual(self._scrub("0.0s–3.0s 客机飞行"), " 客机飞行")
+
+    def test_leftover_fragments(self):
+        # 区间右端先被剥掉、只剩左端数字的括号
+        self.assertEqual(self._scrub("坠落（24.0–）；切山门（27.0–）"), "坠落；切山门")
+        # 括号内只剩「起」
+        self.assertEqual(self._scrub("露出短粗绿手臂（6.5s起）"), "露出短粗绿手臂")
+        # 剥完留下的孤立「起」不能进提示词
+        self.assertNotIn("起", self._scrub("34.5s起双手持剑"))
+        self.assertEqual(self._scrub("34.5s起双手持剑"), "双手持剑")
+        self.assertEqual(self._scrub("大特写，5.5s起张嘴说话"), "大特写，张嘴说话")
+
+    def test_no_false_positive_on_real_numbers(self):
+        # 真实数量/价签不能被当成时间码剥掉
+        self.assertEqual(self._scrub("一头牛500魔石"), "一头牛500魔石")
+        self.assertEqual(self._scrub("摊位前有2-3只小妖"), "摊位前有2-3只小妖")
+
+    def test_strict_prompt_has_no_timestamp(self):
+        import seedance_prompt as sp
+        hn = {
+            "scene": "测试场景", "roles": "角色甲", "props": "道具",
+            "subtitles": [{"t": "1.0s", "text": "你好"}],
+            "beats": [{"from": "0.0s", "to": "2.5s", "action": "甲进门（0.0s–2.5s）后转身（2.5s起）",
+                       "lines": [{"who": "角色甲", "text": "你好"}], "camera": "2.5s 固定"}],
+            "cuts": ["2.5s"], "ending": "定格", "hook": "甲进门转身",
+        }
+        blob = sp.build_strict_from_half(
+            {"id": "BV1ts", "title": "t", "clean_title": "t", "duration": 12.0,
+             "width": 720, "height": 1280, "fps": 30}, hn)
+        self.assertIsNone(re.search(r"[0-9]+(?:\.[0-9]+)?\s*s", blob), "strict 版不得含时间码")
+        self.assertNotIn("（起）", blob)
+        self.assertNotIn("（）", blob)
+        self.assertFalse(re.search(r"(^|[，。；、])起", blob), "不得留下孤立「起」")
+
+
+class TestPseudoMeasurement(unittest.TestCase):
+    """未实测的 cuts/silences 必须写「未实测」，不能印成 0（伪实测）。"""
+
+    def test_measure_line_unmeasured(self):
+        import analyzer
+        v = {"id": "BV1nm", "duration": 30.0, "cuts": None, "silences": None}
+        line = analyzer.measure_line(v)
+        self.assertIn("未实测", line)
+        self.assertIn("播放未采集", line)
+        self.assertNotIn("硬切 0 处", line)
+        self.assertNotIn("静音 0 段", line)
+
+    def test_measure_line_measured(self):
+        import analyzer
+        v = {"id": "BV1ms", "duration": 30.0, "view_count": 1234, "like_count": 56,
+             "comment_count": 7, "cuts": {"0.25": [1.0, 2.0]}, "silences": []}
+        line = analyzer.measure_line(v)
+        self.assertIn("硬切 2 处", line)
+        self.assertIn("静音 0 段", line)   # 真测过的 0 才是 0
+        self.assertIn("1234 播放", line)
+
+
+    def test_measure_line_cut_mismatch(self):
+        """ffmpeg 漏检但逐格识读到切点时，不能只印「硬切 0 处」（同文档自相矛盾）。"""
+        import analyzer
+        v = {"id": "BV1mm", "duration": 12.0, "view_count": None,
+             "cuts": {"0.25": []}, "silences": []}
+        line = analyzer.measure_line(v, hn={"cuts": ["1.5s", "4.4s", "8.4s"]})
+        self.assertNotIn("硬切 0 处", line)
+        self.assertIn("逐格识读 3 处", line)
+
+
+class TestMarkdownTotals(unittest.TestCase):
+    """表头合计播放必须从 videos 现算，不能读采集期 stats 快照（手动片源恒 0）。"""
+
+    def _md(self, videos):
+        import analyzer
+        return analyzer.build_markdown({"account": "x", "videos": videos}, write_svml=False)
+
+    def test_computed_from_videos(self):
+        md = self._md([{"id": "a", "title": "a", "clean_title": "a", "duration": 12.0,
+                        "view_count": 3_000_000},
+                       {"id": "b", "title": "b", "clean_title": "b", "duration": 12.0,
+                        "view_count": 1_000_000}])
+        self.assertIn("合计 400.0 万播放", md)
+        self.assertNotIn("合计 0.0 万播放", md)
+
+    def test_unmeasured_views(self):
+        md = self._md([{"id": "a", "title": "a", "clean_title": "a", "duration": 12.0,
+                        "view_count": None}])
+        self.assertIn("播放量未采集", md)
+        self.assertIn("未采集 |", md)      # 表格单元格也不能印 0
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class TestIpLayer(unittest.TestCase):
+    """角色 IP 层：外观名不算命名，IP 句与话题都要能落进产物。"""
+
+    def setUp(self):
+        import seedance_prompt as sp
+        self.sp = sp
+
+    def test_appearance_only_detected(self):
+        for weak in ("黑企鹅", "绿企鹅", "黑白企鹅（金链）", "企鹅娃娃", "灰色恐龙娃娃"):
+            self.assertTrue(self.sp.is_appearance_only(weak), weak)
+
+    def test_real_names_pass(self):
+        for ok in ("咕咕嘎嘎（黑企鹅金链）", "花斑小牛（呆子）", "大帝（黑白企鹅+墨镜）"):
+            self.assertFalse(self.sp.is_appearance_only(ok), ok)
+
+    def test_ip_line_skips_unresolved(self):
+        self.assertEqual(self.sp.ip_line({"ip": ""}), "")
+        self.assertEqual(self.sp.ip_line({"ip": "未溯源"}), "")
+
+    def test_ip_line_renders(self):
+        out = self.sp.ip_line({"ip": "咕咕嘎嘎 = 终末地女管理员企鹅塑；金链=cos 大帝装老板"})
+        self.assertIn("咕咕嘎嘎", out)
+        self.assertIn("角色身份", out)
+
+    def test_publish_topics_hash_prefix(self):
+        out = self.sp.publish_topics({"tags": []}, {"topics": ["咕咕嘎嘎", "#明日方舟终末地"]})
+        self.assertIn("#咕咕嘎嘎", out)
+        self.assertIn("#明日方舟终末地", out)
+        self.assertEqual(out.count("#明日方舟终末地"), 1)
+
+    def test_publish_topics_falls_back_to_dataset(self):
+        out = self.sp.publish_topics({"tags": ["搞笑"]}, {})
+        self.assertIn("#搞笑", out)

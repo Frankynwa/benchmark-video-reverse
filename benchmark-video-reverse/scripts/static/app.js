@@ -166,7 +166,10 @@
       DATA = STATIC ? window.__DATA__ : await fetch('/api/dataset').then(r => r.json());
       if (DATA.error) throw new Error(DATA.error);
       const accts = [...new Set((DATA.videos || []).map(v => v.account).filter(Boolean))];
-      $('#sub').textContent = `${DATA.videos.length} 条 · ${accts.length} 个账号 · 合计 ${fmt(DATA.stats.total_views)} 播放 · 2.0 投喂版：官方方言、无时间戳、内容不压缩`;
+      // 合计播放现算：stats.total_views 是采集期快照，手动片源/补数据后为 0 或缺失
+      const _vs = (DATA.videos || []).map(v => v.view_count).filter(x => x != null);
+      const _sum = _vs.length ? fmt(_vs.reduce((a, b) => a + Number(b || 0), 0)) : '未采集';
+      $('#sub').textContent = `${DATA.videos.length} 条 · ${accts.length} 个账号 · 合计 ${_sum} 播放 · 2.0 投喂版：官方方言、无时间戳、内容不压缩`;
       fillAccounts();
       bind();
       render();
