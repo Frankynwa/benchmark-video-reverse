@@ -106,16 +106,9 @@ def _tidy(x: str) -> str:
 
 
 def clean_roles(raw: str) -> str:
-    """把各批网格图识读里的角色口吻归一成一句稳定的形象锚。"""
-    base = ("两个固定 Q 版 3D 娃娃：黑色企鹅连体服+黑发+金色链条（耍赖方）、"
-            "绿色恐龙头套（跟班）")
-    if "粉" in raw or "3娃" in raw or "三娃娃" in raw:
-        base += "，另有一只粉色恐龙头套娃娃作为第三角色"
-    if "小女孩" in raw or "侧脸出镜" in raw:
-        person = "真人仅以手部或背影出镜，画面不出现清晰写实人脸"
-    else:
-        person = "真人仅从画外伸手递道具，不露脸"
-    return f"{base}；{person}"
+    """识读的角色口吻归一成一句稳定的形象锚；无识读时中性兜底（不套示例剧人设）。"""
+    raw = (raw or "").strip()
+    return raw or "识读数据不足：角色设定以识读记录为准"
 
 
 def _pause(v: dict) -> tuple[float, float]:
@@ -315,12 +308,12 @@ def build(v: dict) -> str:
 
     if cuts:
         cut_txt = "、".join(f"{c:.2f}s" for c in cuts[:6])
-        composition = f"固定机位近景，两个娃娃保持左右站位与背景关系不变；源片镜头结构：{shot}"
+        composition = f"固定机位近景，两个角色保持左右站位与背景关系不变；源片镜头结构：{shot}"
         camera = (f"全程固定机位，不推不拉不摇不环绕，只在 {cut_txt} 做必要切换，"
                   f"共 {len(cuts)} 处，其余时间保持同一镜头")
         rhythm = f"不按秒强制切镜，只在上述 {len(cuts)} 处切换；画面变化主要靠表演、表情和道具递换产生"
     else:
-        composition = f"固定机位中近景，两个娃娃保持左右站位与背景关系不变；源片镜头结构：{shot}"
+        composition = f"固定机位中近景，两个角色保持左右站位与背景关系不变；源片镜头结构：{shot}"
         camera = "全程固定机位，不推不拉不摇不环绕，一镜到底"
         rhythm = "一镜到底、不设剪辑点；画面变化只由表情、对白和道具递换产生"
 
@@ -459,11 +452,11 @@ def build_strict(v: dict, first_frame: str | None = None) -> str:
     speakers = ("画面角色",)  # 旧数据无 who 时不再编造示例剧人设
 
     if cuts:
-        shot = (f"镜头1：固定机位近景，两个娃娃左右站位与背景关系不变；"
+        shot = (f"镜头1：固定机位近景，两个角色左右站位与背景关系不变；"
                 f"镜头2：同一机位在动作转折处切换，全片共 {len(cuts)} 处硬切，"
                 "不推不拉不摇不环绕。")
     else:
-        shot = "镜头1：固定机位中近景，两个娃娃左右站位与背景关系不变，全程不推不拉不摇不环绕，一镜到底。"
+        shot = "镜头1：固定机位中近景，两个角色左右站位与背景关系不变，全程不推不拉不摇不环绕，一镜到底。"
 
     perf = ("全程面无表情、一本正经地耍赖" if "面无表情" in expression
             else f"一本正经地耍赖，{expression}表情但克制递升：皱眉 → 张嘴争辩 → 结尾突然收住")

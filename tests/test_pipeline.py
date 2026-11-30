@@ -116,6 +116,14 @@ class TestAnalyzerNoFabrication(unittest.TestCase):
         for bad in ("企鹅装", "恐龙头套", "快餐柜台", "13.4 / 15.7s", "火车站快餐", "咕咕嘎嘎叫声"):
             self.assertNotIn(bad, blob)
 
+    def test_no_contamination_any_layer(self):
+        """整份结果任何字段都不得泄漏示例剧设定（DEFAULT_ROLES/红线/SVML exclude）。"""
+        import analyzer
+        res = analyzer.build(json.loads(json.dumps(self.DS)), write_svml=False)
+        blob = json.dumps(res, ensure_ascii=False)
+        for bad in ("企鹅装", "恐龙头套", "咕咕嘎嘎", "黑白女管理员", "耍赖方"):
+            self.assertNotIn(bad, blob)
+
 
 class TestSeedancePrompts(unittest.TestCase):
     """说话人不编造 / 时间线自洽 / 首帧 hero 三态。"""

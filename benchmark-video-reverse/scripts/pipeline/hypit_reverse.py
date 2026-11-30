@@ -14,7 +14,7 @@
 """
 from __future__ import annotations
 
-import json
+import json, os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,8 +22,9 @@ EV = ROOT / "references" / "evidence"
 HYPIT = EV / "hypit"
 SVML_DIR = ROOT / "hypit" / "svml"
 
-EXCLUDE = ("企鹅 / 企鹅服、黑白女管理员、现有游戏角色及其衍生形象、相关字样与音效、"
-           "借势标签、写实人脸、水印 Logo")
+EXCLUDE = os.environ.get(
+    "BENCHMARK_IP_EXCLUDE",
+    "对标角色形象及其衍生形象、标志性服饰、相关字样与音效、借势标签、写实人脸、水印 Logo")
 
 
 def load(vid: str) -> dict:
@@ -164,7 +165,7 @@ def svml_source(v: dict, *, scene: str, style: str, hook: str, ending: str,
         f"  <copy:Value id=\"analysis\">{clean(analysis_line(hook, style))}</copy:Value>",
         f"  <copy:Value id=\"timeline\">{clean(timeline)}</copy:Value>",
         f"  <copy:Value id=\"direction\">{clean(direction_line(v, segs, tier, style))}</copy:Value>",
-        '  <copy:Value id="cast">自有 IP 主角（耍赖方）+ 跟班；真人只出手不露脸；全片形象一致</copy:Value>',
+        '  <copy:Value id="cast">自有 IP 主角 + 跟班；真人只出手不露脸；全片形象一致</copy:Value>',
         f"  <copy:Value id=\"exclude\">禁用：{clean(EXCLUDE)}</copy:Value>",
         "</svml>",
         "",

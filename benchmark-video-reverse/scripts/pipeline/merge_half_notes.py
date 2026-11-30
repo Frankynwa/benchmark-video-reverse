@@ -37,10 +37,10 @@ def norm(x: dict) -> dict:
         lines = []
         for ln in b.get("lines") or []:
             if isinstance(ln, dict) and ln.get("text"):
-                lines.append({"who": str(ln.get("who") or "企鹅娃娃"),
+                lines.append({"who": str(ln.get("who") or "画面角色"),
                               "text": str(ln["text"])})
             elif isinstance(ln, str) and ln.strip():
-                lines.append({"who": "企鹅娃娃", "text": ln.strip()})
+                lines.append({"who": "画面角色", "text": ln.strip()})
         beats.append({
             "from": str(b.get("from") or "0.0s"),
             "to": str(b.get("to") or ""),
@@ -61,6 +61,11 @@ def norm(x: dict) -> dict:
     }
 
 
+def _tsec(x) -> float:
+    m = re.match(r"(\d+(?:\.\d+)?)", str(x or "0"))
+    return float(m.group(1)) if m else 0.0
+
+
 def main() -> None:
     merged: dict[str, dict] = {}
     # 只有显式标记 "_manual": true 的人工核准条目才不被 agent 结果覆盖；
@@ -73,9 +78,13 @@ def main() -> None:
             merged[str(x.get("id"))] = y
 
     found = []
+    part_groups: dict[str, list] = {}
     for p in sorted(TMP.glob("half_one_*.json")):
-        if re.search(r"_p\d+\.json$", p.name):
-            continue  # 分段识读文件不直接合并，避免用部分数据覆盖合并好的完整条目
+        m = re.search(r"_p\d+\.json$", p.name)
+        if m:
+            base = p.name[:-len(m.group(0))]  # half_one_<ID>
+            part_groups.setdefault(base, []).append(p)
+            continue  # 分段文件先收组，缺完整条目时再聚合（部分数据不覆盖完整条目）
         try:
             x = json.loads(p.read_text(encoding="utf-8"))
         except Exception as e:
@@ -91,6 +100,39 @@ def main() -> None:
         merged[y["id"]] = y
         found.append(p)
         print(f"[ok] {p.name}: {y['id']} {'新增' if is_new else '更新'}")
+
+    # _pN 分段聚合：按时间拼 beats/subtitles/cuts；只有该 id 缺完整条目时才补
+    for base, ps in part_groups.items():
+        vid = base[len("half_one_"):]
+        if vid in merged:
+            continue  # 完整条目优先
+        parts = []
+        for p in ps:
+            try:
+                parts.append(json.loads(p.read_text(encoding="utf-8")))
+            except Exception as e:
+                print(f"[bad] {p.name} 解析失败：{e}")
+        if not parts:
+            continue
+        parts.sort(key=lambda x: str(x.get("part", "")))
+        y = norm(parts[0])
+        for key in ("subtitles", "beats", "cuts"):
+            y[key] = [item for x in parts for item in (x.get(key) or [])]
+        y["subtitles"].sort(key=lambda s: _tsec(s.get("t")))
+        y["beats"].sort(key=lambda b: _tsec(b.get("from")))
+        y["cuts"] = sorted(set(y["cuts"]), key=_tsec)
+        for x in parts[1:]:
+            for key in ("scene", "roles", "props"):
+                if not y.get(key) and x.get(key):
+                    y[key] = x[key]
+        y["ending"] = next((x.get("ending") for x in reversed(parts) if x.get("ending")), "")
+        y["hook"] = next((x.get("hook") for x in reversed(parts) if x.get("hook")), "")
+        if y["id"] in merged and merged[y["id"]].get("_manual"):
+            continue
+        is_new = y["id"] not in merged
+        merged[y["id"]] = y
+        found.append(ps[0])
+        print(f"[ok] {base}_p*.json: {y['id']} {'新增' if is_new else '更新'}（{len(parts)} 段聚合）")
 
     if not found and not merged:
         raise SystemExit("没有任何识读结果，未改动输出")
