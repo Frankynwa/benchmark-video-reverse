@@ -40,13 +40,22 @@ DATASET = EV / "dataset.json"
 for d in (CLIPS, GRIDS, META):
     d.mkdir(parents=True, exist_ok=True)
 
-# 对标账号可通过环境变量覆盖；未设置时用内置示例账号。
-USER_URL = os.environ.get(
-    "BENCHMARK_USER_URL",
-    "https://www.toutiao.com/c/user/token/"
-    "REDACTED-DEMO-ACCOUNT-TOKEN/",
-)
-ACCOUNT = os.environ.get("BENCHMARK_ACCOUNT", "示例对标账号")
+# 对标账号一律从环境变量读，不在仓库里写死任何账号地址：
+#   BENCHMARK_USER_URL  作者主页分享链接或带 token 的 URL
+#   BENCHMARK_ACCOUNT   账号显示名（仅用于标注）
+USER_URL = os.environ.get("BENCHMARK_USER_URL", "")
+ACCOUNT = os.environ.get("BENCHMARK_ACCOUNT", "")
+
+
+def require_user_url() -> str:
+    """采集前校验账号地址。放在函数里而不是模块级：模块级 raise 会让
+    任何 import collector 的调用方（含单测与 app.py）直接崩掉。"""
+    if not USER_URL:
+        raise SystemExit(
+            "缺少对标账号：请设置环境变量 BENCHMARK_USER_URL（作者主页链接），"
+            "例如 BENCHMARK_USER_URL='https://v.douyin.com/xxxx/' python collector.py"
+        )
+    return USER_URL
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -128,7 +137,7 @@ def scrape_cards(scrolls: int = 8) -> list[dict]:
         )
         page = ctx.new_page()
         try:
-            page.goto(USER_URL, wait_until="domcontentloaded", timeout=40000)
+            page.goto(require_user_url(), wait_until="domcontentloaded", timeout=40000)
             page.wait_for_timeout(6000)
             for i in range(scrolls):
                 batch = page.evaluate(CARD_JS)
@@ -433,6 +442,7 @@ def build_dataset(limit: int = 24, scrolls: int = 8, skip_scrape: bool = False) 
 
 
 def main() -> int:
+    require_user_url()
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=24)
     ap.add_argument("--scrolls", type=int, default=8)
