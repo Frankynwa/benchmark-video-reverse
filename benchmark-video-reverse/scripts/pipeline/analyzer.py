@@ -117,7 +117,10 @@ def guess_hook(title: str) -> tuple[str, str]:
 
 
 def cut_style(v: dict) -> tuple[str, str]:
-    cuts = (v.get("cuts") or {}).get("0.25") or []
+    raw = v.get("cuts")
+    if not isinstance(raw, dict) or raw.get("0.25") is None:
+        return "未实测 · 切点未知", "该条未做（或未完成）逐帧实测，切点未知，不能按零硬切解读"
+    cuts = raw.get("0.25") or []
     n = len(cuts)
     if n == 0:
         return "零硬切 · 一镜到底", "0.25 阈值未检出硬切，画面变化靠表情、道具递换与对白推进"
@@ -127,6 +130,8 @@ def cut_style(v: dict) -> tuple[str, str]:
 
 
 def silence_desc(v: dict) -> str:
+    if v.get("silences") is None:
+        return "未实测（静音段未知）"
     ss = [s for s in (v.get("silences") or []) if 0.25 <= s["duration"] <= 1.2]
     if not ss:
         return "未检出 0.25s 以上静音段"

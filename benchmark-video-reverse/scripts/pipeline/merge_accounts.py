@@ -68,12 +68,14 @@ def main():
                 "file_size": info.get("file_size"),
                 "has_clip": (CLIPS / f"{v['id']}.mp4").exists(),
                 "grid": f"grids/{v['id']}.jpg" if (GRIDS / f"{v['id']}.jpg").exists() else None,
-                "cuts": {}, "silences": [],
+                "cuts": None, "silences": None,  # 未实测，不冒充实测零切点
                 "account": a["name"], "heat_score": v["score"],
             })
     # 按账号分组、组内按热度排序
     ds["videos"].sort(key=lambda v: (v.get("account", ""), -(v.get("heat_score") or 0)))
     ds["stats"]["video_count"] = len(ds["videos"])
+    ds["stats"]["no_hard_cut_025"] = sum(1 for v in ds["videos"] if (v.get("cuts") or {}).get("0.25") == [])
+    ds["stats"]["with_silence"] = sum(1 for v in ds["videos"] if v.get("silences"))
     ds["source"]["note"] = "多账号采集：原账号 + 检索同类账号，按粉丝/热度/点赞筛选；素材仅作节奏观察"
     DATASET.write_text(json.dumps(ds, ensure_ascii=False, indent=1), encoding="utf-8")
     from collections import Counter

@@ -75,6 +75,19 @@ def log(msg: str) -> None:
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
+# 只收最近 RELEASE_DAYS 天内发布的片（原实现硬编码 "202611" 月份，跨月即静默全丢）。
+# 覆盖：BENCHMARK_RELEASE_SINCE=YYYYMMDD 或 BENCHMARK_RELEASE_DAYS=<int>。
+RELEASE_SINCE = os.environ.get("BENCHMARK_RELEASE_SINCE") or datetime.fromtimestamp(
+    datetime.now().timestamp() - int(os.environ.get("BENCHMARK_RELEASE_DAYS", "30")) * 86400
+).strftime("%Y%m%d")
+
+
+def _released_since(date: str) -> bool:
+    """发布日期缺省不过滤；YYYYMMDD 或带横线均可，窗口外返回 False。"""
+    dnorm = re.sub(r"\D", "", str(date))[:8]
+    return (not dnorm) or dnorm >= RELEASE_SINCE
+
+
 def run(cmd: list[str], timeout: int = 90) -> tuple[int, str, str]:
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -205,16 +218,20 @@ def probe(path: Path) -> dict:
     }
 
 
-def scene_cuts(path: Path, threshold: float) -> list[float]:
+def scene_cuts(path: Path, threshold: float) -> list[float] | None:
     code, _, err = run([FFMPEG, "-hide_banner", "-i", str(path),
                         "-filter:v", f"select='gt(scene,{threshold})',showinfo",
                         "-f", "null", "-"], timeout=90)
+    if code != 0:  # 实测失败 ≠ 检出 0 个切点，返回 None 以示区分
+        return None
     return [round(float(x), 2) for x in re.findall(r"pts_time:([0-9.]+)", err)]
 
 
-def silences(path: Path) -> list[dict]:
+def silences(path: Path) -> list[dict] | None:
     code, _, err = run([FFMPEG, "-hide_banner", "-i", str(path),
                         "-af", "silencedetect=noise=-32dB:d=0.25", "-f", "null", "-"], timeout=90)
+    if code != 0:  # 实测失败 ≠ 无静音段
+        return None
     starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", err)]
     ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", err)]
     out = []
@@ -301,7 +318,7 @@ def build_dataset(limit: int = 24, scrolls: int = 8, skip_scrape: bool = False) 
             if m.get("view_count"):
                 c["plays"] = m["view_count"]
         date = str((m or {}).get("release_date", "")) if isinstance(m, dict) else ""
-        if date and not date.startswith("202611"):
+        if not _released_since(date):
             continue
         picked.append(c)
     log(f"④ 有效目标 {len(picked)} 条，开始下载原始片")
@@ -353,8 +370,8 @@ def build_dataset(limit: int = 24, scrolls: int = 8, skip_scrape: bool = False) 
             "file_size": a.get("file_size"),
             "has_clip": (CLIPS / f"{c['id']}.mp4").exists(),
             "grid": a.get("grid"),
-            "cuts": a.get("cuts", {}),
-            "silences": a.get("silences", []),
+            "cuts": a.get("cuts"),          # None = 未实测/实测失败，区别于实测零
+            "silences": a.get("silences"),  # 同上
         })
     videos.sort(key=lambda v: -(v.get("view_count") or 0))
 
@@ -368,7 +385,7 @@ def build_dataset(limit: int = 24, scrolls: int = 8, skip_scrape: bool = False) 
         "duration_max": round(max(durations), 2) if durations else None,
         "duration_mean": round(sum(durations) / len(durations), 2) if durations else None,
         "duration_tiers": sorted({round(d, 1) for d in durations}),
-        "no_hard_cut_025": sum(1 for v in videos if v.get("cuts", {}).get("0.25") == []),
+        "no_hard_cut_025": sum(1 for v in videos if (v.get("cuts") or {}).get("0.25") == []),
         "with_silence": sum(1 for v in videos if v.get("silences")),
     }
     data = {

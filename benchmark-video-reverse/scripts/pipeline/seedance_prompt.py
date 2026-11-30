@@ -32,7 +32,8 @@ def notes() -> dict[str, dict]:
     global _notes_cache
     if _notes_cache is None:
         p = EV / "visual_notes.json"
-        _notes_cache = {x["id"]: x for x in json.loads(p.read_text(encoding="utf-8"))}
+        _notes_cache = ({x["id"]: x for x in json.loads(p.read_text(encoding="utf-8"))}
+                        if p.exists() else {})
     return _notes_cache
 
 

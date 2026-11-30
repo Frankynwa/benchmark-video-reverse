@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -71,6 +72,8 @@ def main() -> None:
 
     found = []
     for p in sorted(TMP.glob("half_one_*.json")):
+        if re.search(r"_p\d+\.json$", p.name):
+            continue  # 分段识读文件不直接合并，避免用部分数据覆盖合并好的完整条目
         try:
             x = json.loads(p.read_text(encoding="utf-8"))
         except Exception as e:

@@ -103,6 +103,17 @@ def build_one(vid: str, step: float = 0.5) -> bool:
             _tile(scene[sl], CELL_W, CELL_H, OUT / f"{vid}_scene_{n}.jpg")
             _tile(subs[sl], SUB_W, SUB_H, OUT / f"{vid}_sub_{n}.jpg")
         print(f"[ok] {vid}: {len(frames)} 帧 / 步长 {step}s")
+        # 前端卡片海报/缩略图：原只有 collector 产；手工导入片源时缺失会导致
+        # /media/grids 与 /media/thumbs 404。此处用首帧补两张，幂等。
+        for d in (EV / "grids", EV / "thumbs"):
+            d.mkdir(parents=True, exist_ok=True)
+            poster = d / f"{vid}.jpg"
+            if not poster.exists():
+                subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+                     "-frames:v", "1", "-q:v", "3", str(poster)],
+                    check=False,
+                )
         return True
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

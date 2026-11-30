@@ -185,11 +185,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(STATIC / "index.html", "text/html; charset=utf-8", ranged=False)
             elif p.startswith("/static/") and ".." not in p:
                 self._file(STATIC / p[len("/static/"):], ranged=False)
-            elif p.startswith("/media/clips/") and re.fullmatch(r"/media/clips/\d+\.mp4", p):
+            elif p.startswith("/media/clips/") and re.fullmatch(r"/media/clips/[A-Za-z0-9_-]+\.mp4", p):
                 self._file(EV / "clips" / Path(p).name, "video/mp4")
-            elif p.startswith("/media/grids/") and re.fullmatch(r"/media/grids/\d+\.jpg", p):
+            elif p.startswith("/media/grids/") and re.fullmatch(r"/media/grids/[A-Za-z0-9_-]+\.jpg", p):
                 self._file(EV / "grids" / Path(p).name, "image/jpeg", ranged=False)
-            elif p.startswith("/media/thumbs/") and re.fullmatch(r"/media/thumbs/\d+\.jpg", p):
+            elif p.startswith("/media/thumbs/") and re.fullmatch(r"/media/thumbs/[A-Za-z0-9_-]+\.jpg", p):
                 self._file(EV / "thumbs" / Path(p).name, "image/jpeg", ranged=False)
             elif p == "/api/dataset":
                 self._json(load_payload())
