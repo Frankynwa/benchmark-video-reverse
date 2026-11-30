@@ -123,12 +123,32 @@ def build_one(vid: str, step: float = 0.5, sub_step: float | None = None) -> boo
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def build_hero(vid: str) -> bool:
+    """截「最强一格」帧 → evidence/hero/<id>.jpg（Seedance 首帧可选爆点直给）。"""
+    import seedance_prompt as sp
+    hn = (sp.half_notes() or {}).get(vid) or {}
+    t = sp._hero_t(hn, "best")  # 与提示词首帧行同一套定位逻辑（单源）
+    if t is None:
+        print(f"[hero] {vid}: 无法从 hook/beats 定位最强格，跳过")
+        return False
+    dest = EV / "hero" / f"{vid}.jpg"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["ffmpeg", "-y", "-ss", f"{t:.2f}", "-i", str(CLIPS / f"{vid}.mp4"),
+                        "-frames:v", "1", "-q:v", "2", str(dest)], capture_output=True)
+    if r.returncode == 0 and dest.exists():
+        print(f"[hero] {vid}: {t:.1f}s → {dest.name} {dest.stat().st_size // 1024} KB")
+        return True
+    print(f"[hero] {vid}: 截帧失败")
+    return False
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--id", action="append", default=[])
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--step", type=float, default=0.5)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--hero", action="store_true", help="只截最强一格帧（需识读笔记），输出 evidence/hero/<id>.jpg")
     ap.add_argument("--sub-step", type=float, default=None,
                     help="sub 字幕网格采样间隔（默认同 --step；长视频可调大降识读量，scene 不受影响）")
     a = ap.parse_args()
@@ -142,6 +162,11 @@ def main() -> None:
             ids = [v["id"] for v in json.loads(ds.read_text(encoding="utf-8"))["videos"]]
         else:
             ids = sorted(p.stem for p in CLIPS.glob("*.mp4"))
+
+    if a.hero:
+        for x in ids:
+            build_hero(x)
+        return
 
     def _safe(x):
         try:

@@ -18,7 +18,7 @@
 """
 from __future__ import annotations
 
-import json
+import json, os, re
 import re
 from pathlib import Path
 
@@ -139,8 +139,31 @@ def _has_music(hn: dict) -> bool:
     return any(k in blob for k in _MUSIC_KEYS)
 
 
-def build_strict_from_half(v: dict, hn: dict) -> str:
+def _hero_t(hn: dict, first_frame: str | None) -> float | None:
+    """best 首帧模式：最强一格 = hook 描述与各拍文本重合度最高的一拍，返回其起点秒数。
+    hook 是散文无时间码，用重合度定位；否则 None（用原片首帧）。"""
+    if (first_frame or os.environ.get("BENCHMARK_FIRST_FRAME", "original")).lower() != "best":
+        return None
+    hook = str(hn.get("hook") or "")
+    beats = hn.get("beats") or []
+    if not hook or not beats:
+        return None
+    best, score = None, 0.0
+    for b in beats:
+        txt = str(b.get("action") or "") + " " + " ".join(str(l.get("text") or "") for l in (b.get("lines") or []))
+        s = _overlap(hook, txt)
+        if s > score:
+            best, score = b, s
+    if not best:
+        return None
+    m = re.match(r"(\d+(?:\.\d+)?)s?", str(best.get("from") or ""))
+    return float(m.group(1)) if m else None
+
+
+def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
     """用 0.5s 时间线事实生成投喂版：对白按真实阶段出现，硬切照实写。"""
+    hero_t = _hero_t(hn, first_frame)
+    hero_tag = "（原片最强一格截帧）" if hero_t is not None else ""  # 投喂/严格链契约=无时间戳，时间码只进档案版
     beats = hn.get("beats") or []
     cuts = hn.get("cuts") or []
     conn = ("开头", "接着", "随后", "再往后", "然后", "最后")
@@ -176,7 +199,7 @@ def build_strict_from_half(v: dict, hn: dict) -> str:
                 else "<声音>人声对白为主，环境底噪轻；（音乐）全程无配乐，不新增音效。"))
 
     out = "\n".join([
-        f"{ref}@图片1 作为首帧（人物 @图片1、场景 @图片1）。{hn.get('roles') or ''}。"
+        f"{ref}@图片1{hero_tag} 作为首帧（人物 @图片1、场景 @图片1）。{hn.get('roles') or ''}。"
         f"场景：{hn.get('scene') or ''}；可见道具：{hn.get('props') or ''}；"
         "自然光，柔和高光，竖屏手机短视频质感。",
         "",
@@ -196,8 +219,10 @@ def build_strict_from_half(v: dict, hn: dict) -> str:
     return out
 
 
-def build_from_half(v: dict, hn: dict) -> str:
+def build_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
     """完整档案版：保留实测时间码与全量字幕，供人读与二次改编。"""
+    hero_t = _hero_t(hn, first_frame)
+    img1_role = f"为原片 {hero_t:.1f}s 最强一格截帧（爆点直给）" if hero_t is not None else "为原片首帧"
     dur = float(v.get("duration") or 12)
     seconds = min(15, max(4, int(round(dur))))
     w, h, fps = v.get("width") or 720, v.get("height") or 1280, v.get("fps") or 30
@@ -211,7 +236,7 @@ def build_from_half(v: dict, hn: dict) -> str:
     return "\n".join([
         f"【SEEDANCE 2.0 完整逆向提示词】{v['id']} · {v.get('clean_title') or v.get('title','')}",
         f"生成参数：时长 {seconds}s ｜ 竖屏 9:16 ｜ {w}×{h} ｜ {fps}fps ｜ "
-        f"@图片1 为原片首帧（原片 {dur:.1f}s → 生成 {seconds}s；TIMELINE 为原片实测时间码，供拆段参考）",
+        f"@图片1 {img1_role}（原片 {dur:.1f}s → 生成 {seconds}s；TIMELINE 为原片实测时间码，供拆段参考）",
         "",
         "BASE",
         f"@图片1 作为角色与场景参考，完整保留画面中的{hn.get('roles') or ''}。"
@@ -304,10 +329,12 @@ def build(v: dict) -> str:
         perf = (f"一本正经地耍赖，{expression}表情但克制递升：皱眉 → 张嘴争辩 → 结尾突然收住；"
                 "语气认真、语速偏快，笑点落在最后一帧")
 
+    _ht = _hero_t(half_notes().get(v["id"]) or {}, first_frame)
+    img1_role = f"为原片 {_ht:.1f}s 最强一格截帧（爆点直给）" if _ht is not None else "为原片首帧"
     return "\n".join([
         f"【SEEDANCE 2.0 完整逆向提示词】{v['id']} · {v.get('clean_title') or v.get('title','')}",
         f"生成参数：时长 {seconds}s ｜ 竖屏 9:16 ｜ {w}×{h} ｜ {fps}fps ｜ "
-        "@图片1 为原片首帧（角色与场景参考）",
+        f"@图片1 {img1_role}（角色与场景参考）",
         "",
         "BASE",
         f"@图片1 作为角色与场景参考，完整保留画面中的{roles}；全片脸型、体块比例、配色与识别特征不变。",
@@ -395,7 +422,7 @@ def _cn_len(s: str) -> int:
     return len(re.sub(r"\s", "", s))
 
 
-def build_strict(v: dict) -> str:
+def build_strict(v: dict, first_frame: str | None = None) -> str:
     """生成一段完整、无时间戳、无英文块名的 Seedance 2.0 方言提示词。
 
     只遵循 2.0 的语法规范（@ 绑定 / 镜头序号 / 逐字对白 / 声音文字标记），
@@ -440,6 +467,9 @@ def build_strict(v: dict) -> str:
     perf = ("全程面无表情、一本正经地耍赖" if "面无表情" in expression
             else f"一本正经地耍赖，{expression}表情但克制递升：皱眉 → 张嘴争辩 → 结尾突然收住")
 
+    _ht = _hero_t(half_notes().get(v["id"]) or {}, None)  # 环境变量驱动（本函数走旧 notes 主链）
+    hero_tag = "（原片最强一格截帧）" if _ht is not None else ""
+
     def assemble(k: int) -> str:
         cap = lambda x, base: _clip(x, base)
         lines = dialogue
@@ -455,7 +485,7 @@ def build_strict(v: dict) -> str:
                     if dlg else
                     "【字幕】画面下方内嵌中文对白字幕，逐句对应台词并与口型同步。")
         return "\n".join([
-            f"@图片1 作为首帧（人物 @图片1、场景 @图片1）。{roles}。"
+            f"{ref}@图片1{hero_tag} 作为首帧（人物 @图片1、场景 @图片1）。"
             f"{cap(scene, 40)}，可见{cap(props, 45)}；"
             "真实场景实拍与 Q 版 3D 角色合成，自然光，柔和高光，无景深虚化，画面干净，竖屏手机短视频质感。",
             "",
