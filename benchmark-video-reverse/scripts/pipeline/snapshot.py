@@ -7,7 +7,9 @@
 """
 from __future__ import annotations
 
-import json
+import json, sys
+import base64, mimetypes
+from pathlib import Path as _P
 from pathlib import Path
 
 import analyzer
@@ -20,7 +22,44 @@ OUT_SNAPSHOT = ROOT / "对标逆向工作台_离线快照.html"
 OUT_MD = ROOT / "对标拆解与视频提示词.md"
 
 
-def main() -> None:
+def _embed_media(page: str) -> str:
+    """媒体转 data URI 内嵌：输出单文件自包含 HTML（双击即看、可直接外发）。
+
+    app.js 的媒体 URL 是运行时拼接表达式（MP + 'clips/' + v.id + '.mp4'），
+    逐字面量替换无效；这里注入 __MEDIA_MAP__ 并把 4 处表达式改成运行时查表
+    （每视频各自命中自己的 data URI），查不到回落原路径。
+    """
+    ds = json.loads((ROOT / "references" / "evidence" / "dataset.json").read_text(encoding="utf-8"))
+    ev = ROOT / "references" / "evidence"
+    media: dict[str, str] = {}
+    missing = 0
+    for v in ds.get("videos", []):
+        vid = v["id"]
+        for rel in (f"thumbs/{vid}.jpg", f"grids/{vid}.jpg", f"clips/{vid}.mp4"):
+            p = ev / rel
+            if p.exists():
+                media[rel] = "data:" + (mimetypes.guess_type(str(p))[0] or "application/octet-stream") + \
+                    ";base64," + base64.b64encode(p.read_bytes()).decode()
+            else:
+                missing += 1
+    mjs = json.dumps(media, ensure_ascii=False).replace("</", "<\\/")
+    page = page.replace('window.__MEDIA__ = "references/evidence/";</script>',
+                        'window.__MEDIA__ = "references/evidence/";'
+                        ' window.__MEDIA_MAP__ = ' + mjs + ';</script>')
+    for key in ("thumbs/", "grids/", "clips/"):
+        expr = f"MP + '{key}' + v.id + '.{'mp4' if key == 'clips/' else 'jpg'}'"
+        repl = f"(window.__MEDIA_MAP__['{key}' + v.id + '.{'mp4' if key == 'clips/' else 'jpg'}'] || {expr})"
+        page = page.replace(expr, repl)
+    page = page.replace("function errorImg(el){el.style.display='none';el.alt='图片未加载';}",
+                        "function errorImg(el){if(window.__MEDIA__&&el.src.indexOf('data:')!==0)"
+                        "{el.src=window.__MEDIA__+el.getAttribute('src');return;}"
+                        "el.style.display='none';el.alt='图片未加载';}")
+    n_expr = page.count("window.__MEDIA_MAP__['")
+    print(f"内嵌媒体 {len(media)} 个（缺失 {missing} 个走原路径回退），表达式查表 {n_expr} 处")
+    return page
+
+
+def main(embed: bool = False) -> None:
     data = json.loads(collector.DATASET.read_text(encoding="utf-8"))
     result = analyzer.build(data)
     by_id = {a["id"]: a for a in result["videos"]}
@@ -59,7 +98,11 @@ def main() -> None:
         print(f"{p.name}: {p.stat().st_size // 1024} KB / {len(payload['videos'])} 条")
     OUT_MD.write_text(analyzer.build_markdown(data, result), encoding="utf-8")
     print(f"{OUT_MD.name}: 精简表格 + 全部提示词")
+    if embed:
+        out = ROOT / "对标拆解与视频提示词_自包含.html"
+        out.write_text(_embed_media(page), encoding="utf-8")
+        print(f"{out.name}: {out.stat().st_size // 1024} KB 自包含（媒体内嵌）")
 
 
 if __name__ == "__main__":
-    main()
+    main(embed="--embed" in sys.argv)
