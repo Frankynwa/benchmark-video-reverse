@@ -88,6 +88,18 @@ python3 server/frame_probe.py --all --step 0.5 --workers 4
 
 **绝对不要用 1s 网格（`grids/`）做逆向依据**：会漏掉硬切、字幕换句、道具递换，把不同时刻拼成错误剧情。`grids/` 仅网页展示用。
 
+### 步骤 3.5：机器预识读（三件套，强烈建议）
+
+```bash
+python3 server/auto_probe.py --all
+```
+
+PySceneDetect 切点 + faster-whisper 台词 + RapidOCR 字幕自动提取，产出
+`tmpdata/auto_notes_<ID>.json`（机器事实）与 `tmpdata/auto_draft_<ID>.json`（half_one 结构草稿）。
+实测（3 条短剧，对照人工识读）：切点召回 98%+（微切偏多需合并）、字幕预填短片 100% / 长片约 55%（花体/双语/动态字幕 OCR 会误读漏读）。
+agent 裁决模式：以 auto_draft 为底稿对照 grids_half 修正 who/hook/ending/props、补漏 OCR 误读句、合并微切，完成另存 `half_one_<ID>.json` 进合并。
+草稿刻意不叫 half_one_*——未经裁决不进下游。
+
 ### 步骤 4：逐条识读（agent 看图，必须前台、每条一个）
 
 这一步需要多模态 agent 用 ViewImage 读图，无法纯脚本完成。规则：

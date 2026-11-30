@@ -21,6 +21,7 @@
 |---|---|---|---|
 | `collector.py` | 账号 URL（环境变量） | dataset.json / clips / grids / meta | `python3 server/collector.py --limit 24 --scrolls 8` |
 | `frame_probe.py` | clips/*.mp4 | grids_half/*.jpg | `python3 server/frame_probe.py --all --step 0.5 --workers 4` |
+| `auto_probe.py` | clips/*.mp4 + grids_half/ | tmpdata/auto_notes_* + auto_draft_* | `python3 server/auto_probe.py --all` |
 | `merge_half_notes.py` | <workspace>/tmpdata/half_one_*.json | visual_notes_half.json | `python3 server/merge_half_notes.py` |
 | `check_speakers.py` | visual_notes_half.json | 可疑主体清单（人工复核） | `python3 server/check_speakers.py --strict` |
 | `analyzer.py` | dataset.json + visual_notes_half.json | analysis.json + Markdown | `python3 server/analyzer.py` |
@@ -36,6 +37,7 @@
 - 跨脚本临时交换文件统一放 `<workspace>/tmpdata/`（可用 `BENCHMARK_TMP` 覆盖）：识读落盘 `half_one_<ID>.json`、检索候选 `account_candidates.json` 等。
 - Seedance 方言参考（本机）：`<skills>/short-drama-video-prompts/references/seedance-2.0.md`、`<skills>/seedance2-skill-zh/SKILL.md`。
 - Hypit 工程根需 `package.json` 含 `"hypit":{"project":true}`，校验 `hypit check <file>.svml --project <root>`。
+- 机器预识读三件套：`pip install faster-whisper scenedetect rapidocr-onnxruntime`（PyAV 必须 <19，faster-whisper 1.2.1 的 decode_audio 与 PyAV 19 签名不兼容）。whisper 模型用 `BENCHMARK_WHISPER_MODEL` 指向本地目录；HF 链路 HEAD 请求被代理掐死时（hub 报 "check your connection"），用 `curl -sL` 纯 GET 手动拉仓库文件到目录即可。
 - Windows 环境实测配方（2026-11）：`python3 -m pip install --user playwright`（官方源；tsinghua 镜像无此包）→ `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright/ python3 -m playwright install chromium`（npmmirror 镜像下载）→ hypit CLI：`npm install -g --allow-scripts=koffi,esbuild @hypit/hypit`（npm 新版默认拦截 koffi/esbuild 安装脚本，不放行则原生模块不可用）。
 
 ## 关键踩坑（都踩过，别重犯）
