@@ -318,9 +318,12 @@ def hook_analysis(v: dict, style: str) -> dict:
 def mechanisms(dataset: dict) -> list[dict]:
     s = dataset.get("stats", {})
     vs = dataset.get("videos", [])
-    n = s.get("video_count", 0)
-    no_cut = s.get("no_hard_cut_025", 0)
-    with_sil = s.get("with_silence", 0)
+    # 统计一律从 videos 现算，不依赖 stats 镜像（镜像可能缺失/过期）
+    n = len(vs)
+    no_cut = sum(1 for v in vs if isinstance(v.get("cuts"), dict) and (v["cuts"] or {}).get("0.25") == [])
+    with_sil = sum(1 for v in vs if v.get("silences"))
+    durs = [float(v["duration"]) for v in vs if v.get("duration")]
+    mean = round(sum(durs) / len(durs), 2) if durs else None
     main = sum(1 for v in vs if v.get("duration") and round(v["duration"], 1) in MAIN_TIERS)
     odd = [f"{float(v['duration']):.1f}s" for v in vs
            if v.get("duration") and round(v["duration"], 1) not in MAIN_TIERS]
@@ -356,7 +359,7 @@ def mechanisms(dataset: dict) -> list[dict]:
             if t not in tags:
                 tags.append(t)
     return [
-        {"name": "模板化固定时长", "feature": f"{main}/{n} 条落在 10.1 / 12.1 / 15.1 三档，均值 {s.get('duration_mean')}s"
+        {"name": "模板化固定时长", "feature": f"{main}/{n} 条落在 10.1 / 12.1 / 15.1 三档，均值 {mean}s"
          + (f"；另有 {outliers} 条离群：{'、'.join(odd)}" if odd else ""),
          "why": "完播率门槛极低，算法易给推荐权重；同一时长模板让量产与 A/B 成本趋近于零",
          "direction": "锁 10/12/15s 三档，超了砍段子不砍节拍；离群值不追", "level": "measured"},
