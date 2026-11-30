@@ -59,14 +59,14 @@ def _speaker(who: str) -> str:
     """
     w = (who or "").strip()
     if not w or "手机持有者" in w or w in ("拍摄者", "拍摄者（手机）", "手机微信消息"):
-        return "企鹅娃娃"
+        return "画面角色"
     # 非人物主体兜底：标语/文字/拟声/道具不会张嘴说话，避免生成
     # 「{摊位标语（画外）用中文说:…}」这种明显错误的提示词。
     # 正常数据应在 check_speakers.py 里已修正，这里只作最后一道防线。
     if re.search(r"标语|招牌|横幅|字幕|文字|消息|拟声|音效|道具|标签", w):
-        return "店员在画外"
+        return "画外音"
     if "画外" in w:
-        return "店员在画外"
+        return "画外音"
     return w
 
 
@@ -77,7 +77,7 @@ def _lines_text(lines) -> str:
         if isinstance(x, dict):
             who, text = _speaker(x.get("who")), str(x.get("text") or "").strip()
         else:
-            who, text = "企鹅娃娃", str(x).strip()
+            who, text = "画面角色", str(x).strip()
         if text and text != "看不清":
             out.append("{" + f"{who}用中文说：“{text}”" + "}")
     return " ".join(out)
@@ -129,6 +129,16 @@ def _pause(v: dict) -> tuple[float, float]:
     return round(max(dur - 3.0, dur * 0.6), 2), 0.4
 
 
+_MUSIC_KEYS = ("音乐", "歌", "播放器", "歌词", "music", "song", "candy", "track")
+
+
+def _has_music(hn: dict) -> bool:
+    """识读证据里出现音乐元素时，提示词保留音乐段落而不是一刀切'无配乐'。"""
+    blob = (f"{hn.get('props', '')}{hn.get('ending', '')}{hn.get('scene', '')}"
+            + "".join(str(s.get("text", "")) for s in hn.get("subtitles") or [])).lower()
+    return any(k in blob for k in _MUSIC_KEYS)
+
+
 def build_strict_from_half(v: dict, hn: dict) -> str:
     """用 0.5s 时间线事实生成投喂版：对白按真实阶段出现，硬切照实写。"""
     beats = hn.get("beats") or []
@@ -142,17 +152,31 @@ def build_strict_from_half(v: dict, hn: dict) -> str:
         seq.append(f"{lead}，{act}" + (f"；{dlg}" if dlg else ""))
     action = "。".join(seq) + "。"
 
+    # 机位描述从识读数据派生（剥时间码，按方言用镜头序号），不携带任何示例剧设定
+    cams: list[str] = []
+    for b in beats:
+        c = re.sub(r"^[0-9.]+s\S*\s*", "", (b.get("camera") or "").strip()).strip("。； ")
+        if c and c not in cams:
+            cams.append(c)
+    if not cams:
+        cams = ["固定机位，不推不拉不摇不环绕"]
     if cuts:
         ending_txt = (hn.get("ending") or "反转画面").replace("硬切后", "", 1)
-        camera = ("镜头1：固定机位中近景，角色保持在画面上半、柜台或冷柜在下半，"
-                  "全程不推不拉不摇不环绕；"
-                  f"镜头2：结尾切到{ending_txt}，固定机位。")
-    else:
-        camera = ("镜头1：固定机位中近景，角色与道具关系保持不变，"
-                  "一镜到底，不推不拉不摇不环绕。")
+        cams.append(f"结尾切到{ending_txt}，固定机位")
+    camera = "".join(f"镜头{i + 1}：{c}；" for i, c in enumerate(cams[:7]))
 
-    return "\n".join([
-        f"@图片1 作为首帧（人物 @图片1、场景 @图片1）。{hn.get('roles') or ''}。"
+    # 全模态参考模式（dataset 条目带 "ref_video": true 时）：按官方方言重复绑定素材
+    ref = ""
+    if v.get("ref_video"):
+        ref = "参考 @视频1 的运镜（重复绑定：运镜 @视频1）、参考 @视频1 的动作与节奏；"
+
+    audio = ("【字幕】画面下方内嵌中文对白字幕，逐句对应上述台词并与口型同步。"
+             + ("（音乐）保留识读到的音乐段落；<声音>人声对白与原片音效。"
+                if _has_music(hn)
+                else "<声音>人声对白为主，环境底噪轻；（音乐）全程无配乐，不新增音效。"))
+
+    out = "\n".join([
+        f"{ref}@图片1 作为首帧（人物 @图片1、场景 @图片1）。{hn.get('roles') or ''}。"
         f"场景：{hn.get('scene') or ''}；可见道具：{hn.get('props') or ''}；"
         "自然光，柔和高光，竖屏手机短视频质感。",
         "",
@@ -160,12 +184,16 @@ def build_strict_from_half(v: dict, hn: dict) -> str:
         "",
         action,
         "",
-        "【字幕】画面下方内嵌中文对白字幕，逐句对应上述台词并与口型同步。"
-        "<声音>人声对白为主，环境底噪轻；（音乐）全程无配乐，不新增音效。",
+        audio,
         "",
         "约束：全片人物脸型、体块比例、配色与识别特征不变；道具按上述文字与颜色复现；"
         "不新增文字、水印、Logo、片头片尾；不出现写实人脸；不新增角色；不换场景。",
     ])
+    # 投喂版出口消洗：识读文本里带的绝对时间码不进 2.0 提示词（响应镜头序号、不响应时间戳）
+    out = re.sub(r"[0-9]+(?:\.[0-9]+)?s", "", out)
+    out = re.sub(r"([，。；、])\s+", r"\1", out)
+    out = re.sub(r"([，、；])\s*(?=[，、；])", "", out)
+    return out
 
 
 def build_from_half(v: dict, hn: dict) -> str:
@@ -176,11 +204,7 @@ def build_from_half(v: dict, hn: dict) -> str:
     cuts = hn.get("cuts") or []
     tl = []
     for b in hn.get("beats") or []:
-        dlg = " ".join(
-            ("{" + f"{_speaker(x.get('who'))}用中文说：“{x.get('text')}”" + "}")
-            if isinstance(x, dict) else str(x)
-            for x in (b.get("lines") or [])
-        )
+        dlg = _lines_text(b.get("lines"))
         tl.append(f"{b.get('from','0.0s')}–{b.get('to',f'{dur:.2f}s')}："
                   f"{b.get('action','')}" + (f"｜{dlg}" if dlg else ""))
     subs = "；".join(f"{x.get('t','')}「{x.get('text','')}」" for x in hn.get("subtitles") or [])
@@ -194,7 +218,7 @@ def build_from_half(v: dict, hn: dict) -> str:
         f"场景：{hn.get('scene') or ''}；可见道具：{hn.get('props') or ''}。",
         "",
         "COMPOSITION",
-        f"{hn.get('scene') or ''}；角色与柜台/冷柜的上下关系保持不变。",
+        f"{hn.get('scene') or ''}；角色与道具的空间关系保持不变。",
         "",
         "CAMERA",
         ("固定机位；在 " + "、".join(cuts) + " 硬切；其余时间保持同一镜头。"
@@ -208,7 +232,7 @@ def build_from_half(v: dict, hn: dict) -> str:
         f"{hn.get('hook') or ''}；表情克制递升，笑点落在最后一帧。",
         "",
         "GESTURE",
-        "小幅度手部动作与道具递换，真人只从画外伸手，不露脸；不做大幅位移与夸张形变。",
+        "按识读动作执行，幅度贴近原片；不做大幅位移与夸张形变。",
         "",
         "TIMELINE",
         *tl,
@@ -217,7 +241,8 @@ def build_from_half(v: dict, hn: dict) -> str:
         f"画面内全程内嵌中文对白字幕，逐句对应台词并与口型同步；原片字幕按时间顺序：{subs}。",
         "",
         "AUDIO",
-        "人声对白为主，环境底噪轻；笑点前留白；不加背景音乐，不新增音效。",
+        ("（音乐）保留识读到的音乐段落；<声音>人声对白与原片音效。" if _has_music(hn)
+         else "人声对白为主，环境底噪轻；笑点前留白；不加背景音乐，不新增音效。"),
         "",
         "HYGIENE",
         "保留原片已有的画面内中文对白字幕与道具文字；不新增文字、水印、Logo、片头片尾；"
