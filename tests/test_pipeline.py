@@ -414,3 +414,31 @@ class TestIpLayer(unittest.TestCase):
     def test_publish_topics_falls_back_to_dataset(self):
         out = self.sp.publish_topics({"tags": ["搞笑"]}, {})
         self.assertIn("#搞笑", out)
+
+class TestH3Rest(unittest.TestCase):
+    """H3 直连脚本：价格表与 payload 形状（直连 API 的两处硬约束）。"""
+
+    def setUp(self):
+        import h3_rest as h
+        self.h = h
+
+    def test_estimate_matches_public_price(self):
+        self.assertAlmostEqual(self.h.estimate("MiniMax-H3", "768P", 12), 0.96, places=4)
+        self.assertAlmostEqual(self.h.estimate("MiniMax-H3", "2K", 12), 1.56, places=4)
+        self.assertAlmostEqual(self.h.estimate("MiniMax-H3-Lite", "768P", 12), 0.48, places=4)
+
+    def test_unknown_combo_refuses_instead_of_guessing(self):
+        with self.assertRaises(SystemExit):
+            self.h.estimate("MiniMax-H3-Lite", "2K", 12)   # Lite 不支持 2K
+
+    def test_image_mode_never_sends_ratio(self):
+        p = self.h.build_payload("x", "data:image/jpeg;base64,AAA", "MiniMax-H3", "768P", 12, True)
+        self.assertNotIn("ratio", p)          # 图生视频比例由首帧决定，显式传会被拒
+        img = [c for c in p["content"] if c["type"] == "image_url"][0]
+        self.assertEqual(img["role"], "first_frame")
+
+    def test_text_mode_sends_ratio(self):
+        p = self.h.build_payload("x", None, "MiniMax-H3", "768P", 12, False)
+        self.assertEqual(p["ratio"], "9:16")
+        self.assertEqual(p["duration"], 12)
+        self.assertIs(p["generate_audio"], False)
