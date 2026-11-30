@@ -59,6 +59,7 @@ def _speaker(who: str) -> str:
     """
     w = (who or "").strip()
     if not w or re.search(r"拍摄者|手机持有者|举手机|录像者|镜头持有者|举着手机", w) or "微信消息" in w:
+        # 错标主体（拍录者的手/屏幕消息）回退通用主体，不冒充具体角色说话
         return "画面角色"
     # 非人物主体兜底：标语/文字/拟声/道具不会张嘴说话，避免生成
     # 「{摊位标语（画外）用中文说:…}」这种明显错误的提示词。
@@ -329,7 +330,7 @@ def build(v: dict) -> str:
         perf = (f"一本正经地耍赖，{expression}表情但克制递升：皱眉 → 张嘴争辩 → 结尾突然收住；"
                 "语气认真、语速偏快，笑点落在最后一帧")
 
-    _ht = _hero_t(half_notes().get(v["id"]) or {}, first_frame)
+    _ht = _hero_t(half_notes().get(v["id"]) or {}, None)  # 本函数无 first_frame 参数，走环境变量
     img1_role = f"为原片 {_ht:.1f}s 最强一格截帧（爆点直给）" if _ht is not None else "为原片首帧"
     return "\n".join([
         f"【SEEDANCE 2.0 完整逆向提示词】{v['id']} · {v.get('clean_title') or v.get('title','')}",
@@ -469,6 +470,8 @@ def build_strict(v: dict, first_frame: str | None = None) -> str:
 
     _ht = _hero_t(half_notes().get(v["id"]) or {}, None)  # 环境变量驱动（本函数走旧 notes 主链）
     hero_tag = "（原片最强一格截帧）" if _ht is not None else ""
+    ref = ("参考 @视频1 的运镜（重复绑定：运镜 @视频1）、参考 @视频1 的动作与节奏；"
+           if v.get("ref_video") else "")  # 旧主链此前漏定义（无 half notes 路径才走到）
 
     def assemble(k: int) -> str:
         cap = lambda x, base: _clip(x, base)
