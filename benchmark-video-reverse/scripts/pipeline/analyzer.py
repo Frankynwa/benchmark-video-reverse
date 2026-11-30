@@ -328,6 +328,33 @@ def mechanisms(dataset: dict) -> list[dict]:
     best_sil = max((x for v in vs for x in (v.get("silences") or [])),
                    key=lambda x: x.get("duration") or 0, default=None)
     max_cuts = max((len((v.get("cuts") or {}).get("0.25") or []) for v in vs), default=0)
+    # ↓ 以下机制特征全部从识读数据现算，不再携带任何示例研究样本的写死结论
+    hn_all = sp.half_notes()
+    role_count: dict[str, int] = {}
+    for v in vs:
+        hn = hn_all.get(str(v.get("id"))) or {}
+        for r in re.split(r"[；;、/]|（[^）]*）", hn.get("roles") or ""):
+            r = r.strip(" ，,。（）:：")
+            if 1 < len(r) <= 10:
+                role_count[r] = role_count.get(r, 0) + 1
+    cast = sorted((r for r, c in role_count.items() if c >= 2), key=lambda r: -role_count[r])[:6]
+    scenes: list[str] = []
+    for v in vs:
+        hn = hn_all.get(str(v.get("id"))) or {}
+        sc = (hn.get("scene") or "").split("；")[0].split("：")[0].strip()[:14]
+        if sc and sc not in scenes:
+            scenes.append(sc)
+    pats = {"悬念结果体": r"结果|没想到|居然|竟然", "本想/以为体": r"本想|以为",
+            "重新定义/挑战体": r"重新定义|挑战|教你"}
+    title_hits = {k: sum(1 for v in vs if re.search(p, str(v.get("clean_title") or v.get("title") or "")))
+                  for k, p in pats.items()}
+    dates = sorted(str(v.get("release_date") or "") for v in vs if v.get("release_date"))
+    span = f"{dates[0]} 至 {dates[-1]}" if len(dates) >= 2 else ""
+    tags: list[str] = []
+    for v in vs:
+        for t in re.findall(r"#(\S+)", str(v.get("title") or "")):
+            if t not in tags:
+                tags.append(t)
     return [
         {"name": "模板化固定时长", "feature": f"{main}/{n} 条落在 10.1 / 12.1 / 15.1 三档，均值 {s.get('duration_mean')}s"
          + (f"；另有 {outliers} 条离群：{'、'.join(odd)}" if odd else ""),
@@ -340,21 +367,21 @@ def mechanisms(dataset: dict) -> list[dict]:
          + (f"；最长静音 {best_sil['duration']}s（{best_sil['start']}–{best_sil['end']}s）" if best_sil else ""),
          "why": "声音突然抽空制造预期悬停，把注意力压到下一帧的翻车上",
          "direction": "TIMELINE 留白段固定 0.3–0.6s，笑点后硬停", "level": "measured"},
-        {"name": "固定双角色 + 真人只出手", "feature": "两个固定 Q 版 3D 娃娃（企鹅装黑发金链 / 绿色恐龙头套），真人仅手部出镜不露脸，5 条高播放样本人工识读一致",
-         "why": "固定搭档让人设可追更、对白有接梗对象；真人只出手 → 观众零成本代入受害者，也避开写实人脸",
-         "direction": "自有 IP 双角色 + 真人只出手，配色与识别特征全片固定", "level": "observed"},
-        {"name": "低门槛真实场景", "feature": "车站 / 人行道 / 快餐柜台 / 诊室，真实街景实拍 + 3D 合成",
-         "why": "理解成本≈0，场景本身自带生活代入，易被复刻成模因",
-         "direction": "建自有场景库 20 条，道具≤3 件、配色≤3", "level": "observed"},
-        {"name": "日常场景荒诞化 / 占便宜翻车", "feature": "标题层密集出现「本想…没想到…」「重新定义…」结构",
+        {"name": "固定阵容可追更", "feature": (f"跨条目复现角色：{'、'.join(cast)}（识读 roles 现算）" if cast
+         else "识读数据不足，未识别固定班底"),
+         "why": "固定班底让人设可追更、对白有接梗对象",
+         "direction": "自有 IP 固定班底，配色与识别特征全片固定",
+         "level": "observed" if cast else "derived"},
+        {"name": "低门槛真实场景", "feature": (f"本批场景：{'、'.join(scenes[:5])}（识读 scene 现算）" if scenes
+         else "识读数据不足"),
+         "why": "理解成本≈0，场景本身自带生活代入",
+         "direction": "建自有场景库，道具≤3 件、配色≤3", "level": "observed" if scenes else "derived"},
+        {"name": "标题钩子结构", "feature": "；".join(f"{k} {c}/{n} 条" for k, c in title_hits.items()) + "（标题现算）",
          "why": "预期违背连续投放；一期只换一个变量即可复用整条结构",
          "direction": "段子必须原创重写，只借结构不借台词", "level": "derived"},
-        {"name": "系列化量产 + 固定标签组", "feature": "7 天内密集日更，标题模板与话题标签高度同构",
+        {"name": "系列化量产 + 话题标签", "feature": (f"发布跨度 {span}，共 {n} 条；话题标签：{'、'.join(tags[:6]) or '无'}（现算）"),
          "why": "算法认标签、用户追更、单条试错成本≈0",
-         "direction": "一份 SVML Script 模板 × N 段子 × M 话术；标签改自有话题", "level": "derived"},
-        {"name": "借势标签 / 听觉锚（不可复用）", "feature": "挂游戏 IP 话题、单一重复叫声",
-         "why": "白嫖现成流量池、条件反射式识别 —— 但商业使用会踩权利边界",
-         "direction": "整体弃用：改自有话题 + 自造两音节叫声", "level": "redline"},
+         "direction": "一份模板 × N 段子；标签改自有话题（借势 IP 标签见红线区）", "level": "derived"},
     ]
 
 
