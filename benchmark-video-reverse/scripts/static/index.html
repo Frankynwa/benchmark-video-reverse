@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>对标原视频 · Seedance 2.0 逆向提示词</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header>
+  <div class="head-inner">
+    <h1>对标原视频 · Seedance 2.0 逆向提示词</h1>
+    <p id="sub">每条一段完整提示词，可直接复制投喂 Seedance 2.0</p>
+    <div class="tools">
+      <div class="modes" id="modes">
+        <button class="mode on" data-mode="strict">2.0 投喂版</button>
+        <button class="mode" data-mode="full">完整逆向档案</button>
+      </div>
+      <input id="q" type="search" placeholder="搜标题 / 爆点 / 场景">
+      <select id="fAccount"><option value="">全部账号</option></select>
+      <select id="fTier"><option value="">全部时长</option><option value="10">10s</option><option value="12">12s</option><option value="15">15s</option></select>
+      <select id="fSort"><option value="views">按播放量</option><option value="heat">按热度分</option><option value="account">按账号分组</option><option value="recent">按最新</option><option value="duration">按时长</option></select>
+      <button class="btn primary" id="copyAll">复制全部提示词</button>
+      <a class="btn" href="/api/export/md" download>导出</a>
+      <button class="btn" id="refresh">更新样本</button>
+      <span class="hint" id="hint"></span>
+    </div>
+  </div>
+</header>
+
+<main id="list"></main>
+
+<footer>「2.0 投喂版」按 Seedance 2.0 官方方言（@图片1 首帧、镜头序号、逐字对白、声音文字标记，不压缩字数）；「完整逆向档案」按 @hypit/seedance-kits 块结构，供人读与二次改编。仅作原片内容复刻参考，商业使用请替换形象、台词与标签。</footer>
+
+<script>window.__DATA__ = null; window.__MEDIA__ = null;</script>
+<script src="/static/app.js"></script>
+</body>
+</html>
