@@ -153,7 +153,8 @@ def main() -> None:
     TMP.mkdir(parents=True, exist_ok=True)
 
     from faster_whisper import WhisperModel
-    model = WhisperModel(_default_model(), device="cpu", compute_type="int8")
+    model = WhisperModel(_default_model(), device="cpu", compute_type="int8",
+                         cpu_threads=min(8, os.cpu_count() or 8))  # 实测 27s 片 15s→8s
 
     for vid in ids:
         clip = CLIPS / f"{vid}.mp4"
