@@ -6,8 +6,9 @@
 对标账号主页 URL
   └─ collector.py（Playwright 渲染 SPA → DOM 提卡片 → yt-dlp 下载 → ffprobe/ffmpeg 实测）
        └─ references/evidence/dataset.json + clips/*.mp4 + grids/*.jpg + meta/*.json
-            └─ frame_probe.py --step 0.5 → grids_half/*.jpg（4 张/条，带时间码）
-                 └─ agent 逐条识读 ViewImage → <workspace>/tmpdata/half_one_<id>.json
+            └─ frame_probe.py --step 0.5 → grids_half/*.jpg（每 8s 一张 scene+sub，带时间码）
+                 └─ auto_probe.py --id <id> → tmpdata/auto_notes_<id>.json（切点+ASR 草稿+OCR，机器预识读）
+                      └─ agent 逐条识读 ViewImage（机器草稿作参照，画面证据优先）→ <workspace>/tmpdata/half_one_<id>.json
                       └─ merge_half_notes.py → visual_notes_half.json（唯一视觉事实源）
                            └─ seedance_prompt.py + analyzer.py → analysis.json
                                 └─ snapshot.py → 两份 HTML + Markdown
@@ -34,6 +35,7 @@
 
 - 采集用带 Playwright 的 Python：`python3 server/collector.py`（依赖 playwright + Chromium，headless）；其余脚本 `python3` 即可（需 Pillow）。
 - `ffmpeg` / `ffprobe` / `yt-dlp`：优先 PATH（`shutil.which`），可用 `BENCHMARK_FFMPEG` / `BENCHMARK_FFPROBE` / `BENCHMARK_YTDLP` 覆盖。
+- 采集发布日期过滤用滚动窗口（默认 30 天）：`BENCHMARK_RELEASE_SINCE=YYYYMMDD` / `BENCHMARK_RELEASE_DAYS=<int>` 可覆盖。**别用固定月份/日期常量做过滤**——跨期后采集结果静默变 0 且不报错。
 - 跨脚本临时交换文件统一放 `<workspace>/tmpdata/`（可用 `BENCHMARK_TMP` 覆盖）：识读落盘 `half_one_<ID>.json`、检索候选 `account_candidates.json` 等。
 - Seedance 方言参考（本机）：`<skills>/short-drama-video-prompts/references/seedance-2.0.md`、`<skills>/seedance2-skill-zh/SKILL.md`。
 - Hypit 工程根需 `package.json` 含 `"hypit":{"project":true}`，校验 `hypit check <file>.svml --project <root>`。

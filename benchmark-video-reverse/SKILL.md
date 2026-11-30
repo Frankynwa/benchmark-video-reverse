@@ -110,7 +110,7 @@ agent 裁决模式：以 auto_draft 为底稿对照 grids_half 修正 who/hook/e
 
 这一步需要多模态 agent 用 ViewImage 读图，无法纯脚本完成。规则：
 
-1. 每条视频派 **1 个 agent**，读 `grids_half` 全部网格图（每 8s 一张 scene + 一张 sub，短片 4–8 张，长视频 12–16 张可按时间拆段派多个代理）。
+1. **先跑机器预识读**：`python3 server/auto_probe.py --id <ID>` → `tmpdata/auto_draft_<ID>.json`（骨架）+ `auto_notes_<ID>.json`（ASR/OCR 原始数据），随网格图一起交给识读代理当参照（用法见 `references/reading_prompt.md`「机器预识读参照」）。然后每条视频派 **1 个 agent**，读 `grids_half` 全部网格图（每 8s 一张 scene + 一张 sub，短片 4–8 张，长视频 12–16 张可按时间拆段派多个代理）。
 2. Hermes 上用 `delegate_task` 派识读子代理（`images` 参数传网格图路径），并行背景批量实测可行；子代理自报「已落盘」不算数——主代理必须回读文件验证存在且 JSON 可解析。
 3. 一条读完 **立即** 写 `<workspace>/tmpdata/half_one_<id>.json` 落盘，不要攒着整批最后写。
 4. 一次可并行派 9 个前台 agent（每条独立文件，互不覆盖）；实测可行。
