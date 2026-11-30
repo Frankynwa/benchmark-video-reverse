@@ -92,17 +92,28 @@ def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+_PAYLOAD_CACHE: dict = {"key": None, "value": None}
+
+
+def _payload_key():
+    return tuple(f.stat().st_mtime if f.exists() else 0
+                 for f in (DATASET, EV / "visual_notes_half.json", EV / "visual_notes.json"))
+
+
 def load_payload() -> dict:
+    key = _payload_key()
+    if _PAYLOAD_CACHE["key"] == key and _PAYLOAD_CACHE["value"] is not None:
+        return _PAYLOAD_CACHE["value"]  # GET 只读：源文件 mtime 未变不重建
     if not DATASET.exists():
         return {"error": "dataset.json 不存在，请先在后端触发一次采集", "videos": [], "stats": {},
                 "mechanisms": [], "redlines": [], "levels": []}
     data = json.loads(DATASET.read_text(encoding="utf-8"))
-    result = analyzer.build(data)  # 每次按最新实测动态生成提示词
+    result = analyzer.build(data, write_svml=False)  # 服务路径无写副作用
     by_id = {a["id"]: a for a in result["videos"]}
     videos = [{**v, "analysis": by_id.get(v["id"], {})} for v in data.get("videos", [])]
     chk = EV / "svml_check.json"
     svml_check = json.loads(chk.read_text(encoding="utf-8")) if chk.exists() else {}
-    return {
+    payload = {
         "generated_at": data.get("generated_at"),
         "source": data.get("source", {}),
         "stats": data.get("stats", {}),
@@ -114,10 +125,13 @@ def load_payload() -> dict:
         "svml_check": svml_check,
         "collect": {k: v for k, v in COLLECT_STATE.items() if k != "log"},
     }
+    _PAYLOAD_CACHE["key"], _PAYLOAD_CACHE["value"] = key, payload
+    return payload
 
 
 def export_markdown() -> str:
-    return analyzer.build_markdown(json.loads(DATASET.read_text(encoding="utf-8")))
+    return analyzer.build_markdown(json.loads(DATASET.read_text(encoding="utf-8")),
+                                    write_svml=False)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -145,9 +159,12 @@ class Handler(BaseHTTPRequestHandler):
         rng = self.headers.get("Range", "") if ranged else ""
         m = re.match(r"bytes=(\d*)-(\d*)", rng)
         if m:
-            start = int(m.group(1)) if m.group(1) else 0
-            end = int(m.group(2)) if m.group(2) else size - 1
-            if start >= size:
+            if m.group(1) == "" and m.group(2):
+                start = max(0, size - int(m.group(2)))  # 后缀范围 bytes=-N：末尾 N 字节（RFC 7233）
+            else:
+                start = int(m.group(1)) if m.group(1) else 0
+            end = int(m.group(2)) if (m.group(1) and m.group(2)) else size - 1
+            if start > end or start >= size:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{size}")
                 self.end_headers()
@@ -183,8 +200,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 self._file(STATIC / "index.html", "text/html; charset=utf-8", ranged=False)
-            elif p.startswith("/static/") and ".." not in p:
-                self._file(STATIC / p[len("/static/"):], ranged=False)
+            elif p.startswith("/static/"):
+                name = p[len("/static/"):]
+                target = (STATIC / name).resolve()
+                if ":" in name or ".." in name or not target.is_relative_to(STATIC.resolve()):
+                    self.send_error(403)  # 盘符锚点/穿越一律拒绝
+                else:
+                    self._file(target, ranged=False)
             elif p.startswith("/media/clips/") and re.fullmatch(r"/media/clips/[A-Za-z0-9_-]+\.mp4", p):
                 self._file(EV / "clips" / Path(p).name, "video/mp4")
             elif p.startswith("/media/grids/") and re.fullmatch(r"/media/grids/[A-Za-z0-9_-]+\.jpg", p):

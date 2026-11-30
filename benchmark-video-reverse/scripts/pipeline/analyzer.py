@@ -166,7 +166,7 @@ def hypit_observe(v: dict, *, scene: str, style: str, hook: str, ending: str) ->
 
 def best_scene(v: dict) -> str:
     vis = VISUAL_NOTES.get(v["id"]) or {}
-    return (vis.get("scene") or guess_scene(v["clean_title"])).split("，")[0]
+    return (vis.get("scene") or guess_scene(v.get("clean_title") or v.get("title") or "")).split("，")[0]
 
 
 def reverse_safe(v: dict, *, scene: str, style: str, hook: str, ending: str, tier: int) -> str:
@@ -209,7 +209,7 @@ def content_line(v: dict, scene: str, hook: str) -> str:
     if vis.get("content"):
         s = vis["content"]
         return s if s.endswith("。") else s + "。"
-    t = re.sub(r"^咕嘎", "", v["clean_title"]).strip()
+    t = re.sub(r"^咕嘎", "", v.get("clean_title") or v.get("title") or "").strip()
     t = re.split(r"[，,、]", t)[0][:22]
     line = f"{scene}：{t}，{ENDINGS.get(hook, '翻车收尾')}"
     return line if line.endswith("。") else line + "。"
@@ -271,7 +271,7 @@ def direction_short(v: dict, scene: str, hook: str) -> list[str]:
 
 
 def hook_analysis(v: dict, style: str) -> dict:
-    title = v["clean_title"]
+    title = v.get("clean_title") or v.get("title") or ""
     name0, reason0 = guess_hook(title)
     dur = v.get("duration") or 0
     cuts = (v.get("cuts") or {}).get("0.25") or []
@@ -357,7 +357,7 @@ def build(dataset: dict, *, write_svml: bool = True) -> dict:
     for v in dataset.get("videos", []):
         style, style_why = cut_style(v)
         scene = best_scene(v)
-        hook, reason = guess_hook(v["clean_title"])
+        hook, reason = guess_hook(v.get("clean_title") or v.get("title") or "")
         ending = ENDINGS.get(hook, "翻车收尾")
         tier = nearest_tier(v.get("duration") or 12)
         segs = hr.segments(v, scene=scene, style=style, ending=ending)
@@ -414,9 +414,9 @@ def build(dataset: dict, *, write_svml: bool = True) -> dict:
     }
 
 
-def build_markdown(dataset: dict, result: dict | None = None) -> str:
+def build_markdown(dataset: dict, result: dict | None = None, *, write_svml: bool = True) -> str:
     """精简交付：一张表 + 2.0 投喂版 + 完整逆向档案，不写来源与推理链。"""
-    result = result or build(dataset)
+    result = result or build(dataset, write_svml=write_svml)
     by_id = {a["id"]: a for a in result["videos"]}
     s = dataset.get("stats", {})
     clean = lambda x: str(x).replace("|", "\\|").replace("\n", " ")
@@ -430,14 +430,14 @@ def build_markdown(dataset: dict, result: dict | None = None) -> str:
     for i, v in enumerate(dataset["videos"], 1):
         a = by_id.get(v["id"], {})
         lines.append(
-            f"| {i:02d} | {clean(v['clean_title'])} | {v['duration']:.1f}s | {v['view_count']} | "
+            f"| {i:02d} | {clean(v.get('clean_title') or v.get('title') or '')} | {(v.get('duration') or 0):.1f}s | {v.get('view_count') or 0} | "
             f"{clean(a.get('content',''))} | {clean(a.get('hook_short',''))} |"
         )
     lines += ["", "## 一、Seedance 2.0 投喂版（官方方言 · 无时间戳 · 可直接粘贴）", ""]
     for i, v in enumerate(dataset["videos"], 1):
         a = by_id.get(v["id"], {})
-        secs = min(15, max(4, int(round(v["duration"] or 12))))
-        lines += [f"### {i:02d} {v['clean_title']}", "",
+        secs = min(15, max(4, int(round(v.get("duration") or 12))))
+        lines += [f"### {i:02d} {v.get('clean_title') or v.get('title') or ''}", "",
                   f"> 界面参数：{secs}s · 9:16 · 720p（不要写进提示词正文）", ""]
         detail = a.get("content_detail", "")
         if detail:
@@ -446,7 +446,7 @@ def build_markdown(dataset: dict, result: dict | None = None) -> str:
     lines += ["", "## 二、完整逆向档案（Hypit kits 块结构 · 供人读与二次改编）", ""]
     for i, v in enumerate(dataset["videos"], 1):
         a = by_id.get(v["id"], {})
-        lines += [f"### {i:02d} {v['clean_title']}", "",
+        lines += [f"### {i:02d} {v.get('clean_title') or v.get('title') or ''}", "",
                   "```text", a.get("seedance_prompt", ""), "```", ""]
     lines += ["---", "",
               "投喂版按 Seedance 2.0 官方方言组装（@图片1 首帧绑定、镜头序号、"

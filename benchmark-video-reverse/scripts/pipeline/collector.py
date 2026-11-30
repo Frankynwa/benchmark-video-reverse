@@ -189,10 +189,16 @@ def download_clip(vid: str) -> Path | None:
     dst = CLIPS / f"{vid}.mp4"
     if dst.exists() and dst.stat().st_size > 100_000:
         return dst
+    part = CLIPS / f"{vid}.part.mp4"
     code, _, err = run([YTDLP, "-q", "--no-warnings", "--no-progress",
-                        "-f", "best[ext=mp4]/best", "-o", str(dst),
+                        "-f", "best[ext=mp4]/best", "-o", str(part),
                         f"https://www.toutiao.com/video/{vid}/"], timeout=120)
-    return dst if dst.exists() and dst.stat().st_size > 100_000 else None
+    # 原子落位：超时/被杀留下的残片清掉，绝不进缓存当完整片
+    if code == 0 and part.exists() and part.stat().st_size > 100_000:
+        part.replace(dst)
+        return dst
+    part.unlink(missing_ok=True)
+    return None
 
 
 def probe(path: Path) -> dict:
@@ -243,13 +249,18 @@ def silences(path: Path) -> list[dict] | None:
 
 def make_grid(path: Path, vid: str, duration: float) -> str | None:
     dst = GRIDS / f"{vid}.jpg"
-    n = int(round(duration))
-    if n <= 11:
+    # fps=1 抽帧数是 ceil(duration) 口径且可能多 1 帧，格子容量必须覆盖实际帧数
+    n = int(duration) + 2
+    if n <= 10:
         cols, rows = 5, 2
-    elif n <= 13:
+    elif n <= 12:
         cols, rows = 4, 3
-    else:
+    elif n <= 15:
         cols, rows = 5, 3
+    elif n <= 24:
+        cols, rows = 6, 4
+    else:
+        cols, rows = 7, 4
     code, _, err = run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(path),
                         "-vf", f"fps=1,scale=180:-1,tile={cols}x{rows}:padding=3:margin=3:color=white",
                         "-frames:v", "1", str(dst)], timeout=90)

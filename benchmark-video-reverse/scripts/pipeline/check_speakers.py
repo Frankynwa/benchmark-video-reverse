@@ -32,6 +32,12 @@ NON_PERSON = re.compile(
 CAMERA_PERSON = re.compile(r"拍摄者|手机持有者|举手机|录像者|镜头持有者|举着手机")
 
 
+def _norm(s: str) -> str:
+    """匹配前归一：剥双语翻译段（…）/(…) 与标点，避免整串精确匹配产生假 WARN。"""
+    s = re.sub(r"[（(][^）)]*[）)]", "", str(s or ""))
+    return re.sub(r"[\s~！!？?。.，,、·…“”\"'：:；;—\-]", "", s)
+
+
 def sec(t: str) -> float:
     m = re.match(r"([\d.]+)s", str(t or ""))
     return float(m.group(1)) if m else -1.0
@@ -94,9 +100,11 @@ def main() -> None:
         # WARN：字幕里出现但没归给任何人的句子（漏标台词）
         # 例外：已在 props 里注明为拟声/标语的字幕，本来就不该归给说话人
         props = str(x.get("props") or "")
+        spoken_n, props_n = _norm(spoken), _norm(props)
         for s in subs:
             text = str(s.get("text", "")).strip() if isinstance(s, dict) else str(s).strip()
-            if text and text not in spoken and text not in props:
+            tn = _norm(text)
+            if tn and tn not in spoken_n and tn not in props_n:
                 issues.append({
                     "level": "WARN", "row": idx, "id": vid,
                     "t": str(s.get("t", "")) if isinstance(s, dict) else "",

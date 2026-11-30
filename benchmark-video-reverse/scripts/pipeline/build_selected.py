@@ -6,7 +6,7 @@ from multi_account import fetch_meta, video_score, parse_plays
 TMP = Path(os.environ.get("BENCHMARK_TMP") or (Path(__file__).resolve().parent.parent / "tmpdata"))
 TMP.mkdir(parents=True, exist_ok=True)
 
-cards=json.load(open(TMP / "new_accounts_cards.json"))
+cards=json.load(open(TMP / "new_accounts_cards.json", encoding="utf-8"))
 by={a['name']:a for a in cards}
 SEL={'咕嘎很忙':10,'Doro':10,'魔丸小咕嘎':10}
 out=[]
@@ -26,5 +26,5 @@ for name,topn in SEL.items():
     vids.sort(key=lambda x:-x['score'])
     out.append({'name':name,'uid':a['uid'],'fans':a['fans'],'videos':vids[:topn]})
     print(f"@{name}: 入选 {len(vids[:topn])} 条, 最高 {vids[0]['score'] if vids else 0} 分",flush=True)
-json.dump(out,open(TMP / "new_selected.json","w"),ensure_ascii=False,indent=1)
+json.dump(out,open(TMP / "new_selected.json","w",encoding="utf-8"),ensure_ascii=False,indent=1)
 print('saved',flush=True)

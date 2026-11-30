@@ -28,7 +28,7 @@ CARD=r"""() => Array.from(document.querySelectorAll('.multi_view_class')).map(ca
 
 def main():
     cand_file = TMP / "account_candidates.json"
-    seed = json.load(open(cand_file)) if cand_file.exists() else []
+    seed = json.load(open(cand_file, encoding="utf-8")) if cand_file.exists() else []
     seen={r["uid"]:r for r in seed if r.get("uid")}
     start=int(sys.argv[1]) if len(sys.argv)>1 else 0
     end=int(sys.argv[2]) if len(sys.argv)>2 else len(KEYWORDS)
@@ -49,6 +49,6 @@ def main():
             except Exception as e:
                 print(kw,"ERR",str(e)[:50],flush=True)
         c.close(); b.close()
-    json.dump(list(seen.values()),open(cand_file,"w"),ensure_ascii=False,indent=1)
+    json.dump(list(seen.values()),open(cand_file,"w",encoding="utf-8"),ensure_ascii=False,indent=1)
     print("候选池总数:",len(seen),flush=True)
 main()

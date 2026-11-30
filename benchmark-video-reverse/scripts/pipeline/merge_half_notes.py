@@ -63,11 +63,13 @@ def norm(x: dict) -> dict:
 
 def main() -> None:
     merged: dict[str, dict] = {}
-    # 保留已存在的人工核准条目（第一条），逐条 agent 结果不覆盖它。
+    # 只有显式标记 "_manual": true 的人工核准条目才不被 agent 结果覆盖；
+    # 未标记的旧条目允许被修正后的识读结果重写（否则改完识读重跑 merge 无效）。
     if OUT.exists():
         for x in json.loads(OUT.read_text(encoding="utf-8")):
             y = norm(x)
-            y["_manual"] = True
+            if x.get("_manual"):
+                y["_manual"] = True
             merged[str(x.get("id"))] = y
 
     found = []
@@ -94,16 +96,15 @@ def main() -> None:
         raise SystemExit("没有任何识读结果，未改动输出")
 
     dataset = json.loads((EV / "dataset.json").read_text(encoding="utf-8"))
-    ids = {v["id"] for v in dataset["videos"]}
-    missing = sorted(ids - set(merged))
+    ids = [v["id"] for v in dataset["videos"]]  # 有序：输出按 dataset 顺序（schema.md 约定）
+    missing = sorted(set(ids) - set(merged))
     if missing:
         print(f"[warn] 还有 {len(missing)} 条未覆盖：{', '.join(missing[:6])}…")
 
     backup = OUT.with_suffix(".json.bak")
     if OUT.exists():
         shutil.copy2(OUT, backup)
-    rows = [{k: v for k, v in merged[i].items() if k != "_manual"}
-            for i in ids if i in merged]
+    rows = [merged[i] for i in ids if i in merged]  # 保留 _manual 标记供下次合并识别
     OUT.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     with_beats = sum(1 for r in rows if r["beats"])
     with_subs = sum(1 for r in rows if r["subtitles"])

@@ -19,18 +19,18 @@ def secs(lbl):
     return int(m.group(1)) if m else 0
 
 def main():
-    cands = json.load(open(TMP / "account_candidates.json"))
+    cands = json.load(open(TMP / "account_candidates.json", encoding="utf-8"))
     # 已验证过的 uid（之前批次 + 已知真同类）
     done=set()
     for f in os.listdir(TMP):
         if f.startswith('verified_batch_') and f.endswith('.json'):
             try:
-                for x in json.load(open(TMP / f)):
+                for x in json.load(open(TMP / f, encoding="utf-8")):
                     if x.get('uid'): done.add(x['uid'])
             except: pass
         if f.startswith('high_batch_') and f.endswith('.json'):
             try:
-                for x in json.load(open(TMP / f)):
+                for x in json.load(open(TMP / f, encoding="utf-8")):
                     if x.get('uid'): done.add(x['uid'])
             except: pass
     known={'439393001415160','3370432331785930','4213745530974030','149180805293744','3789283550'}
@@ -59,6 +59,6 @@ def main():
                 out.append({'uid':r['uid'],'name':r['name'],'fans':r.get('fans',''),'total':0,'rel':0,'error':str(ex)[:50]})
                 print(f"  {r['name'][:16]:<16} ERR {str(ex)[:40]}",flush=True)
         c.close(); b.close()
-    json.dump(out,open(TMP / f"r2_batch_{s}.json","w"),ensure_ascii=False,indent=1)
+    json.dump(out,open(TMP / f"r2_batch_{s}.json","w",encoding="utf-8"),ensure_ascii=False,indent=1)
     print("待验证总数",len(pick),"本批",s,e,"saved",flush=True)
 main()
