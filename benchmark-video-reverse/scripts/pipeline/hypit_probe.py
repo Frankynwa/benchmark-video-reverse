@@ -32,7 +32,12 @@ def one(path: Path) -> str:
     vid = path.stem
     dest = OUT / f"{vid}.json"
     if dest.exists():
-        return f"{vid} cached"
+        try:
+            old = json.loads(dest.read_text(encoding="utf-8"))
+            if not any(isinstance(v, dict) and v.get("error") for v in old.values()):
+                return f"{vid} cached"  # 失败记录不缓存，下次重试
+        except Exception:
+            pass
     rec: dict = {"id": vid}
     rec["probe"] = run(["media", "probe", str(path), "--json"])
     for th in ("0.25", "0.15", "0.08"):

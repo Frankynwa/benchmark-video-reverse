@@ -1,6 +1,6 @@
 ---
 name: benchmark-video-reverse
-description: 从对标短视频账号批量获取热门视频，按 0.5 秒抽帧逆向真实剧情/台词/硬切/笑点，生成可直接投喂 Seedance 2.0 的完整提示词与爆点，并交付自包含离线网页 + Markdown。当用户要求「抓取对标账号视频」「逆向视频提示词」「扒视频做网页」「把这套视频逆向流程打包/复用」或需要采集头条系视频、逐帧识读、Seedance 提示词生成时使用本 skill。
+description: 对标账号视频逆向：抓取→0.5s 逐帧识读→Seedance 2.0 提示词与爆点→离线网页交付。
 agent_created: true
 ---
 
@@ -19,6 +19,7 @@ agent_created: true
 ## 何时使用
 
 - 用户给出对标账号主页 URL（或沿用内置示例账号），要求抓取热门视频
+- 用户给出抖音/B 站/头条的对标作者（分享链接或账号名），要求「分析这个作者的爆款」/深度拆解爆款
 - 要求逆向每条视频的提示词、爆点、内容，并集中展示到一个网页
 - 要求复用/打包这套视频逆向流程
 
@@ -28,6 +29,7 @@ agent_created: true
 - `ffmpeg` / `ffprobe`、`yt-dlp` 在 PATH 或 `~/.local/bin`；可用环境变量覆盖：
   - `BENCHMARK_USER_URL` 对标账号主页 URL，`BENCHMARK_ACCOUNT` 账号名
   - `BENCHMARK_FFMPEG` / `BENCHMARK_FFPROBE` / `BENCHMARK_YTDLP` 可执行文件路径
+  - `BENCHMARK_RELEASE_SINCE=YYYYMMDD` / `BENCHMARK_RELEASE_DAYS=<int>` 采集的发布日期窗口（默认滚动 30 天，缺省日期放行）
 - 采集只取公开可见内容，不绕过登录/付费墙；素材仅作节奏观察，不进生成输入。
 - 详情与踩坑见 `references/workflow.md`。
 
@@ -52,6 +54,8 @@ BENCHMARK_USER_URL='<主页URL>' BENCHMARK_ACCOUNT='<账号名>' \
 产出 `references/evidence/dataset.json` + `clips/*.mp4` + `grids/*.jpg` + `meta/*.json`。用户没给账号时沿用内置示例账号，并在交付里说明来源。
 
 也可一步安装并采集：`python3 bootstrap.py <workspace> --run collect`。
+
+对标账号在抖音/B站等非头条平台、或头条采集被墙时：采集段改走 `references/cross-platform-sources.md` 的取数路由（B 站榜单 / 第三方数据站 / yt-dlp 单条下载），片源落 `clips/<ID>.mp4` 后后续步骤不变。
 
 #### 多账号扩展 + 质量筛选（用户要求按账号分组、只要有质量的热门视频时）
 
@@ -88,6 +92,8 @@ python3 server/frame_probe.py --all --step 0.5 --workers 4
 
 **绝对不要用 1s 网格（`grids/`）做逆向依据**：会漏掉硬切、字幕换句、道具递换，把不同时刻拼成错误剧情。`grids/` 仅网页展示用。
 
+**手动下载的片源跑 `--all` 前必须先写最小 `references/evidence/dataset.json`**：`--all` 从它的 `videos[].id` 读清单，缺文件直接 FileNotFoundError。collector 产出的自带；手动片源写 `{"videos":[{"id":"<ID>","title":"...","duration":28.0}]}` 即可。
+
 ### 步骤 3.5：机器预识读（三件套，强烈建议）
 
 ```bash
@@ -104,11 +110,12 @@ agent 裁决模式：以 auto_draft 为底稿对照 grids_half 修正 who/hook/e
 
 这一步需要多模态 agent 用 ViewImage 读图，无法纯脚本完成。规则：
 
-1. 每条视频派 **1 个 agent**，读 4 张 `grids_half` 图（scene_1/2 + sub_1/2）。
-2. 用 **前台 agent**（不要后台并发——后台任务会因连接错误 ECONNREFUSED 整批失败）。
+1. 每条视频派 **1 个 agent**，读 `grids_half` 全部网格图（每 8s 一张 scene + 一张 sub，短片 4–8 张，长视频 12–16 张可按时间拆段派多个代理）。
+2. Hermes 上用 `delegate_task` 派识读子代理（`images` 参数传网格图路径），并行背景批量实测可行；子代理自报「已落盘」不算数——主代理必须回读文件验证存在且 JSON 可解析。
 3. 一条读完 **立即** 写 `<workspace>/tmpdata/half_one_<id>.json` 落盘，不要攒着整批最后写。
 4. 一次可并行派 9 个前台 agent（每条独立文件，互不覆盖）；实测可行。
 5. 识读 prompt 模板见 `references/reading_prompt.md`，必须逐字抄字幕、按真实时间分配台词、记录道具文字/数量突变、定位最后一格笑点。
+6. **图量预算**：0.5s 网格每 8s 素材产 scene+sub 各 1 张，单 agent 最多看 8 张 ≈ 32s 素材。超过 32s 的视频按时段拆给 2 个 agent（各 8 张），落盘 `half_one_<id>_p1.json` / `_p2.json`（带 `part` 字段，时间写图上绝对时间码），合并成 `half_one_<id>.json` 再走步骤 5。
 
 识读产物字段与合并规则见 `references/schema.md`。
 
@@ -136,6 +143,14 @@ python3 server/snapshot.py           # → 两份 HTML + Markdown
 - 官方「中文 ≤500 字」是建议值不是硬上限；页面与文档不得出现「≤500 字」表述。
 - `hypit/svml/` 与 `hypit check` 只作后端存档，网页不展示、不提供复制按钮。
 - 提示词模板中性化：机位/表演/音频段一律从识读数据派生，禁带示例剧设定（`柜台/冷柜`、`企鹅娃娃`、`店员在画外` 曾污染非目标题材的提示词）；投喂版出口统一消洗绝对时间码（2.0 只响应镜头序号），档案版保留实测时间码。dataset 条目带 `"ref_video": true` 时输出「参考 @视频1 的运镜/动作」重复绑定句式（全模态参考模式）。
+- **交付 = 把网页本体送到用户手上**：跑完主动把 `对标拆解与视频提示词.html` 发进用户对话（Feishu 用 `hermes send` + `MEDIA:`，回复体内的 MEDIA 不可靠），并明说「本 skill 的标准产物就是这个网页」。网页引用 `references/evidence/` 相对媒体，发出前做成自包含（媒体内嵌 data URI）或连媒体打 zip 并说明；**只发 .md、只报本地路径、或只给压缩包不讲清楚，都算交付失败**。
+
+## 平台适配（2026-11 实测）
+
+- 抖音 Web 未登录是全面登录墙（主页作品流「服务异常」、搜索页空白、iesdouyin 分享页 302 回桌面版）：对标源改用 B 站同款视频（yt-dlp bilibili 稳定，未登录 480p）；抖音端账号数据（粉丝/总赞/集均分享/周榜）取飞瓜 dy.feigua.cn 公开页。
+- B 站精确互动数据免登录可得：`api.bilibili.com/x/web-interface/view?bvid=<BV>` 返回 view/like/coin/favorite/share/reply/danmaku，直接进 dataset.json。
+- 长视频（>16s）识读：grids_half 图数 = ceil(帧数/16)×2，超过 8 张按时间分段派多个代理，各写 `half_one_<ID>_p<N>.json`，合并成 `half_one_<ID>.json` 再跑 merge——merge_half_notes 已自动跳过 `_p<N>` 分段文件，不会拿分段覆盖完整条目。
+- 交付禁词自查：grep 「分模」会误伤「部分模糊」，命中要按词边界复查。
 
 ## 资源
 
@@ -143,6 +158,7 @@ python3 server/snapshot.py           # → 两份 HTML + Markdown
 - `scripts/pipeline/` — 采集、抽帧、Hypit、合并、生成、快照、服务脚本（原样复制到目标工作区）
 - `scripts/static/` — 离线网页前端三件套（index.html / style.css / app.js）
 - `references/workflow.md` — 完整流程、环境、踩坑与验证清单
+- `references/cross-platform-sources.md` — 非头条平台（抖音/B站）的取数路由、平台墙现状与爆款判定口径
 - `references/reading_prompt.md` — 单条视频识读 agent 的 prompt 模板
 - `references/schema.md` — visual_notes_half.json 字段结构与示例
 - `scripts/pipeline/check_speakers.py` — 说话主体体检（合并后、生成前必跑）

@@ -69,7 +69,9 @@ def is_related(title: str) -> bool:
 
 
 def dur_seconds(label: str) -> int:
-    m = re.match(r"00:(\d{2})", label or "")
+    m = re.match(r"(?:(\d+):)?(\d+):(\d+)", str(label or "").strip())
+    if m:
+        return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
     return int(m.group(1)) if m else 0
 
 

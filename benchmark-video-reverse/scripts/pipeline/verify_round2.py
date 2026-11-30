@@ -33,7 +33,7 @@ def main():
                 for x in json.load(open(TMP / f, encoding="utf-8")):
                     if x.get('uid'): done.add(x['uid'])
             except: pass
-    known={'439393001415160','3370432331785930','4213745530974030','149180805293744','3789283550'}
+    known = set(json.loads(os.environ.get("BENCHMARK_KNOWN_UIDS", '["439393001415160","3370432331785930","4213745530974030","149180805293744","3789283550"]')))  # 可配置
     done |= known
     # 待验证：有 uid 且未验证
     pick=[r for r in cands if r.get('uid') and r['uid'] not in done]

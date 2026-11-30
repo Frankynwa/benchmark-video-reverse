@@ -58,7 +58,7 @@ def _speaker(who: str) -> str:
     主体，避免错标直接写进提示词的 {XX用中文说:...}。
     """
     w = (who or "").strip()
-    if not w or "手机持有者" in w or w in ("拍摄者", "拍摄者（手机）", "手机微信消息"):
+    if not w or re.search(r"拍摄者|手机持有者|举手机|录像者|镜头持有者|举着手机", w) or "微信消息" in w:
         return "画面角色"
     # 非人物主体兜底：标语/文字/拟声/道具不会张嘴说话，避免生成
     # 「{摊位标语（画外）用中文说:…}」这种明显错误的提示词。
@@ -211,7 +211,7 @@ def build_from_half(v: dict, hn: dict) -> str:
     return "\n".join([
         f"【SEEDANCE 2.0 完整逆向提示词】{v['id']} · {v.get('clean_title') or v.get('title','')}",
         f"生成参数：时长 {seconds}s ｜ 竖屏 9:16 ｜ {w}×{h} ｜ {fps}fps ｜ "
-        "@图片1 为原片首帧",
+        f"@图片1 为原片首帧（原片 {dur:.1f}s → 生成 {seconds}s；TIMELINE 为原片实测时间码，供拆段参考）",
         "",
         "BASE",
         f"@图片1 作为角色与场景参考，完整保留画面中的{hn.get('roles') or ''}。"
@@ -428,7 +428,7 @@ def build_strict(v: dict) -> str:
         s3 = f"{s3}；{ending}"
 
     dialogue = _dialogue_lines(n.get("subtitle") or "")
-    speakers = ("企鹅娃娃", "恐龙娃娃", "店员")
+    speakers = ("画面角色",)  # 旧数据无 who 时不再编造示例剧人设
 
     if cuts:
         shot = (f"镜头1：固定机位近景，两个娃娃左右站位与背景关系不变；"
@@ -443,7 +443,7 @@ def build_strict(v: dict) -> str:
     def assemble(k: int) -> str:
         cap = lambda x, base: _clip(x, base)
         lines = dialogue
-        dlg = " ".join("{" + f"{speakers[i % 3]}用中文说：“{q}”" + "}"
+        dlg = " ".join("{" + f"{speakers[0]}用中文说：“{q}”" + "}"
                        for i, q in enumerate(lines))
         if dlg:
             dlg_sep = dlg + "；"

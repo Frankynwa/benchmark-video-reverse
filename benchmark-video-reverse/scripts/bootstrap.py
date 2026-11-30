@@ -35,7 +35,7 @@ def install(ws: Path) -> None:
         if f.is_file():
             shutil.copy2(f, sd / f.name)
     ev = ws / "references" / "evidence"
-    for sub in ("clips", "grids", "grids_half", "meta", "hypit"):
+    for sub in ("clips", "grids", "grids_half", "thumbs", "meta", "hypit"):
         (ev / sub).mkdir(parents=True, exist_ok=True)
     (ws / "hypit" / "svml").mkdir(parents=True, exist_ok=True)
     (ws / "tmpdata").mkdir(parents=True, exist_ok=True)
@@ -60,6 +60,8 @@ def run(ws: Path, stage: str) -> None:
                   [py, str(server / "snapshot.py")]],
     }
     if stage == "all":
+        if not (ws / "references" / "evidence" / "dataset.json").exists():
+            raise SystemExit("all 需要已有 dataset.json（frames 依赖）；全新工作区请先 --run collect")
         chain = steps["frames"] + steps["build"]  # collect 单独跑，避免误触发重复下载
     else:
         chain = steps.get(stage)

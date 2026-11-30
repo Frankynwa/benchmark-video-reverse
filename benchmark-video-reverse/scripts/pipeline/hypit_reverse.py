@@ -72,7 +72,7 @@ def segments(v: dict, *, scene: str, style: str, ending: str) -> list[dict]:
         rise_end = dur * 0.78
         pause_len = 0.40
         measured = False
-    pause_end = min(rise_end + pause_len, dur - 0.5)
+    pause_end = max(rise_end, min(rise_end + pause_len, dur - 0.5))  # 防 dur<2s 时产出负时长段
     pause_len = max(0.2, pause_end - rise_end)
 
     b = boundaries(v)

@@ -137,9 +137,9 @@ def export_markdown() -> str:
 class Handler(BaseHTTPRequestHandler):
     server_version = "BenchmarkBackend/1.0"
 
-    def log_message(self, fmt: str, *args) -> None:  # 静音访问日志
+    def log_message(self, fmt: str, *args) -> None:  # 只静音高频轮询端点，其余访问日志进 stdout
         if "/api/collect/status" not in (self.path or ""):
-            pass
+            print(f"{self.address_string()} - {fmt % args}")
 
     def _json(self, obj, code: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")

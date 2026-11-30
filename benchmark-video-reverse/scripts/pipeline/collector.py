@@ -151,16 +151,31 @@ def scrape_cards(scrolls: int = 8) -> list[dict]:
     return out
 
 
+# 筛选口径可配置：原实现把"咕嘎"关键词与 77 ID 前缀写死，换对标账号会静默返回 0 条。
+FILTER_KEYWORDS = tuple(k for k in os.environ.get("BENCHMARK_KEYWORDS", "咕嘎,咕咕嘎嘎").split(",") if k)
+ID_PREFIX = os.environ.get("BENCHMARK_ID_PREFIX", "77")   # 空字符串 = 不限前缀
+DUR_MIN = float(os.environ.get("BENCHMARK_DUR_MIN", "10"))
+DUR_MAX = float(os.environ.get("BENCHMARK_DUR_MAX", "15"))
+
+
+def _dur_seconds(label: str) -> float:
+    """时长标签统一解析：mm:ss / h:mm:ss / 1:05 都认（旧 00:MM 正则会把 1:05 判 0）。"""
+    m = re.match(r"(?:(\d+):)?(\d+):(\d+)", str(label or "").strip())
+    if not m:
+        return 0.0
+    return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+
+
 def target_filter(cards: list[dict]) -> list[dict]:
-    """只留目标品类的近期短片：标题含咕嘎、时长 10–15s、19 位新 ID。"""
+    """只留目标品类的近期短片：标题含配置关键词、时长在配置区间、ID 前缀匹配。"""
     out = []
     for c in cards:
-        if "咕嘎" not in c["title"] and "咕咕嘎嘎" not in c["title"]:
+        if FILTER_KEYWORDS and not any(k in c["title"] for k in FILTER_KEYWORDS):
             continue
-        m = re.match(r"00:(\d{2})", c["duration_label"])
-        if not m or not (10 <= int(m.group(1)) <= 15):
+        d = _dur_seconds(c.get("duration_label", ""))
+        if not (DUR_MIN <= d <= DUR_MAX):
             continue
-        if not c["id"].startswith("77"):
+        if ID_PREFIX and not c["id"].startswith(ID_PREFIX):
             continue
         out.append(c)
     return sorted(out, key=lambda x: -x["plays"])

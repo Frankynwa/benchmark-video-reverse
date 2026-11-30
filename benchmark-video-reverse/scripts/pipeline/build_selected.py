@@ -8,7 +8,7 @@ TMP.mkdir(parents=True, exist_ok=True)
 
 cards=json.load(open(TMP / "new_accounts_cards.json", encoding="utf-8"))
 by={a['name']:a for a in cards}
-SEL={'咕嘎很忙':10,'Doro':10,'魔丸小咕嘎':10}
+SEL = json.loads(os.environ.get("BENCHMARK_SELECTION", '{"咕嘎很忙":10,"Doro":10,"魔丸小咕嘎":10}'))  # 可配置，默认保留原始研究样本
 out=[]
 for name,topn in SEL.items():
     a=by[name]

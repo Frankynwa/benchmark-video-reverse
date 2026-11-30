@@ -209,7 +209,7 @@ def content_line(v: dict, scene: str, hook: str) -> str:
     if vis.get("content"):
         s = vis["content"]
         return s if s.endswith("。") else s + "。"
-    t = re.sub(r"^咕嘎", "", v.get("clean_title") or v.get("title") or "").strip()
+    t = (v.get("clean_title") or v.get("title") or "").strip()  # 不再按示例角色名剥前缀
     t = re.split(r"[，,、]", t)[0][:22]
     line = f"{scene}：{t}，{ENDINGS.get(hook, '翻车收尾')}"
     return line if line.endswith("。") else line + "。"
@@ -322,16 +322,22 @@ def mechanisms(dataset: dict) -> list[dict]:
     no_cut = s.get("no_hard_cut_025", 0)
     with_sil = s.get("with_silence", 0)
     main = sum(1 for v in vs if v.get("duration") and round(v["duration"], 1) in MAIN_TIERS)
+    odd = [f"{float(v['duration']):.1f}s" for v in vs
+           if v.get("duration") and round(v["duration"], 1) not in MAIN_TIERS]
     outliers = n - main
+    best_sil = max((x for v in vs for x in (v.get("silences") or [])),
+                   key=lambda x: x.get("duration") or 0, default=None)
     max_cuts = max((len((v.get("cuts") or {}).get("0.25") or []) for v in vs), default=0)
     return [
-        {"name": "模板化固定时长", "feature": f"{main}/{n} 条落在 10.1 / 12.1 / 15.1 三档，均值 {s.get('duration_mean')}s；另有 {outliers} 条离群时长 13.4 / 15.7s",
+        {"name": "模板化固定时长", "feature": f"{main}/{n} 条落在 10.1 / 12.1 / 15.1 三档，均值 {s.get('duration_mean')}s"
+         + (f"；另有 {outliers} 条离群：{'、'.join(odd)}" if odd else ""),
          "why": "完播率门槛极低，算法易给推荐权重；同一时长模板让量产与 A/B 成本趋近于零",
          "direction": "锁 10/12/15s 三档，超了砍段子不砍节拍；离群值不追", "level": "measured"},
         {"name": "不靠剪辑靠表演", "feature": f"0.25 阈值下 {no_cut}/{n} 条零硬切，其余最多 {max_cuts} 个切点；画面变化靠表情、道具递换、台词误会",
          "why": "竖屏小屏 + 静音刷播环境下，长镜头近景比跳切更易读；也规避多镜头形象崩坏",
          "direction": "Script / DIRECTION 写「一镜到底」，禁用按秒强制切镜", "level": "measured"},
-        {"name": "笑点前留白", "feature": f"{with_sil}/{n} 条检出 0.25s 以上静音段；火车站快餐那条在 7.21–7.84s 有 0.63s 静音",
+        {"name": "笑点前留白", "feature": f"{with_sil}/{n} 条检出 0.25s 以上静音段"
+         + (f"；最长静音 {best_sil['duration']}s（{best_sil['start']}–{best_sil['end']}s）" if best_sil else ""),
          "why": "声音突然抽空制造预期悬停，把注意力压到下一帧的翻车上",
          "direction": "TIMELINE 留白段固定 0.3–0.6s，笑点后硬停", "level": "measured"},
         {"name": "固定双角色 + 真人只出手", "feature": "两个固定 Q 版 3D 娃娃（企鹅装黑发金链 / 绿色恐龙头套），真人仅手部出镜不露脸，5 条高播放样本人工识读一致",

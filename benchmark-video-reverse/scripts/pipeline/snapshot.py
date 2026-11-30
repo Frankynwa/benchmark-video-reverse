@@ -47,6 +47,12 @@ def main() -> None:
     page = page.replace('<script src="/static/app.js"></script>', f"<script>\n{js}\n</script>")
     page = page.replace("<title>对标原视频 · Seedance 2.0 逆向提示词</title>",
                         "<title>对标原视频 · Seedance 2.0 逆向提示词（离线版）</title>")
+    for marker in ('<link rel="stylesheet" href="/static/style.css">',
+                   "<script>window.__DATA__ = null; window.__MEDIA__ = null;</script>",
+                   '<script src="/static/app.js"></script>',
+                   "<title>对标原视频 · Seedance 2.0 逆向提示词</title>"):
+        if marker in page:
+            raise RuntimeError(f"snapshot 模板替换未生效（模板被改动？）：{marker[:60]}")
 
     for p in (OUT_MAIN, OUT_SNAPSHOT):
         p.write_text(page, encoding="utf-8")

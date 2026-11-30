@@ -37,6 +37,8 @@ SUB_W, SUB_H = 480, 324           # 字幕区每格放大后的尺寸
 FONT_PATHS = [
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
     "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "C:/Windows/Fonts/arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ]
 
@@ -67,7 +69,7 @@ def _tile(items: list[Image.Image], cw: int, ch: int, path: Path) -> None:
     print("  ", path.name, f"{sheet.width}x{sheet.height}")
 
 
-def build_one(vid: str, step: float = 0.5) -> bool:
+def build_one(vid: str, step: float = 0.5, sub_step: float | None = None) -> bool:
     src = CLIPS / f"{vid}.mp4"
     if not src.exists():
         print(f"[skip] 无原片 {vid}")
@@ -77,10 +79,11 @@ def build_one(vid: str, step: float = 0.5) -> bool:
     try:
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
-             "-vf", f"fps={1 / step:.6f}", "-q:v", "2", str(tmp / "f_%03d.png")],
+             "-vf", f"fps={1 / step:.6f}", "-q:v", "2", str(tmp / "f_%05d.png")],
             check=True,
         )
         frames = sorted(tmp.glob("f_*.png"))
+        sub_every = max(1, round((sub_step or step) / step))  # sub 网格可降密（硬切规则只约束 scene）
         if not frames:
             print(f"[skip] 抽帧为空 {vid}")
             return False
@@ -93,9 +96,10 @@ def build_one(vid: str, step: float = 0.5) -> bool:
             a = _label(im.resize((CELL_W, CELL_H), Image.LANCZOS), t)
             scene.append(a)
             # 字幕带：画面 55%–93% 高度，放大到可读尺寸
-            crop = im.crop((0, int(h * 0.55), w, int(h * 0.93)))
-            b = _label(crop.resize((SUB_W, SUB_H), Image.LANCZOS), t)
-            subs.append(b)
+            if i % sub_every == 0:
+                crop = im.crop((0, int(h * 0.55), w, int(h * 0.93)))
+                b = _label(crop.resize((SUB_W, SUB_H), Image.LANCZOS), t)
+                subs.append(b)
         per = COLS * ROWS
         for part in range((len(frames) + per - 1) // per):
             sl = slice(part * per, (part + 1) * per)
@@ -125,15 +129,32 @@ def main() -> None:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--step", type=float, default=0.5)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--sub-step", type=float, default=None,
+                    help="sub 字幕网格采样间隔（默认同 --step；长视频可调大降识读量，scene 不受影响）")
     a = ap.parse_args()
     ids = a.id
+    if not a.all and not ids:
+        ap.print_usage()
+        raise SystemExit("请指定 --id <ID> 或 --all（--all 在 dataset.json 缺失时回退扫 clips/*.mp4）")
     if a.all or not ids:
-        ids = [v["id"] for v in json.loads((EV / "dataset.json").read_text(encoding="utf-8"))["videos"]]
+        ds = EV / "dataset.json"
+        if ds.exists():
+            ids = [v["id"] for v in json.loads(ds.read_text(encoding="utf-8"))["videos"]]
+        else:
+            ids = sorted(p.stem for p in CLIPS.glob("*.mp4"))
+
+    def _safe(x):
+        try:
+            return build_one(x, a.step, a.sub_step)
+        except Exception as exc:  # 单条失败不拖垮整批
+            print(f"[fail] {x}: {exc}")
+            return False
+
     if len(ids) == 1:
-        build_one(ids[0], a.step)
+        _safe(ids[0])
     else:
         with ThreadPoolExecutor(max_workers=a.workers) as ex:
-            res = list(ex.map(lambda x: build_one(x, a.step), ids))
+            res = list(ex.map(_safe, ids))
         print(f"完成 {sum(res)}/{len(ids)} 条，输出目录 {OUT}")
 
 
