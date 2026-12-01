@@ -19,8 +19,9 @@
 from __future__ import annotations
 
 import json, os, re
-import re
 from pathlib import Path
+
+import prompt_options
 
 ROOT = Path(__file__).resolve().parent.parent
 EV = ROOT / "references" / "evidence"
@@ -220,8 +221,14 @@ def _hero_t(hn: dict, first_frame: str | None) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
-    """用 0.5s 时间线事实生成投喂版：对白按真实阶段出现，硬切照实写。"""
+def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None, *,
+                           max_shots: int = 0, strip_text: bool = False,
+                           max_cps: float = 0.0) -> str:
+    """用 0.5s 时间线事实生成投喂版：对白按真实阶段出现，硬切照实写。
+
+    三个开关（默认全关）把原先靠手改 txt 的干预固化进生成器：
+    max_shots 镜头上限 / strip_text 隐去文字道具 / max_cps 台词密度上限。
+    """
     hero_t = _hero_t(hn, first_frame)
     hero_tag = "（原片最强一格截帧）" if hero_t is not None else ""  # 投喂/严格链契约=无时间戳，时间码只进档案版
     beats = hn.get("beats") or []
@@ -274,7 +281,14 @@ def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None) ->
         "不新增文字、水印、Logo、片头片尾；不出现写实人脸；不新增角色；不换场景。",
     ])
     # 投喂版出口消洗：识读文本里带的绝对时间码不进 2.0 提示词（响应镜头序号、不响应时间戳）
-    return scrub_timecodes(out)
+    out = scrub_timecodes(out)
+    if strip_text:
+        out = prompt_options.strip_text_props(out)
+    if max_shots:
+        out = prompt_options.limit_shots(out, max_shots)
+    if max_cps:
+        out = prompt_options.cap_dialogue(out, float(v.get("duration") or 12), max_cps)
+    return out
 
 
 def build_from_half(v: dict, hn: dict, first_frame: str | None = None) -> str:
@@ -484,7 +498,8 @@ def _cn_len(s: str) -> int:
     return len(re.sub(r"\s", "", s))
 
 
-def build_strict(v: dict, first_frame: str | None = None) -> str:
+def build_strict(v: dict, first_frame: str | None = None, *, max_shots: int = 0,
+                 strip_text: bool = False, max_cps: float = 0.0) -> str:
     """生成一段完整、无时间戳、无英文块名的 Seedance 2.0 方言提示词。
 
     只遵循 2.0 的语法规范（@ 绑定 / 镜头序号 / 逐字对白 / 声音文字标记），
@@ -492,7 +507,8 @@ def build_strict(v: dict, first_frame: str | None = None) -> str:
     """
     hn = half_notes().get(v["id"])
     if hn and hn.get("beats"):
-        return build_strict_from_half(v, hn)
+        return build_strict_from_half(v, hn, first_frame, max_shots=max_shots,
+                                      strip_text=strip_text, max_cps=max_cps)
     n = notes().get(v["id"], {})
     cuts = (v.get("cuts") or {}).get("0.25") or []
 
@@ -569,5 +585,8 @@ def build_strict(v: dict, first_frame: str | None = None) -> str:
     return assemble(0)
 
 
-def build_all_strict(dataset: dict) -> dict[str, str]:
-    return {v["id"]: build_strict(v) for v in dataset.get("videos", [])}
+def build_all_strict(dataset: dict, *, max_shots: int = 0, strip_text: bool = False,
+                     max_cps: float = 0.0) -> dict[str, str]:
+    """批量出投喂版。三个开关默认全关，产物与旧版逐字节一致。"""
+    return {v["id"]: build_strict(v, max_shots=max_shots, strip_text=strip_text,
+                                  max_cps=max_cps) for v in dataset.get("videos", [])}

@@ -474,3 +474,42 @@ class TestPromptDialectGuard(unittest.TestCase):
     def test_prose_without_first_frame_ignored(self):
         prose = "本片爆点是金砖；台词 {金砖} 出现两次。"
         self.assertEqual(self.cd.prompt_dialect_fails(prose), [])
+
+class TestPromptOptions(unittest.TestCase):
+    """生成器侧三个干预开关：原先靠人手改 txt，现在做成可测的纯函数。"""
+
+    def setUp(self):
+        import prompt_options as po
+        self.po = po
+
+    def test_strip_text_props(self):
+        src = "可见道具：表面压印“999.9”字样的金砖、编号“A-12”的箱子"
+        out = self.po.strip_text_props(src)
+        self.assertNotIn("999.9", out)
+        self.assertNotIn("A-12", out)
+        self.assertIn("压印数字", out.replace("压印压印", "压印"))
+        self.assertIn("金砖", out)
+
+    def test_limit_shots_merges_tail(self):
+        src = ("镜头1：固定机位中景；镜头2：硬切近景；镜头3：低机位仰拍；"
+               "镜头4：高机位俯拍；镜头俯拍地面，露出运动鞋；开头，第一人称站定。")
+        out = self.po.limit_shots(src, 2)
+        self.assertEqual(len(re.findall(r"镜头\d+：", out)), 2)
+        self.assertIn("后续阶段保持镜头2的机位", out)
+        self.assertNotIn("镜头俯拍地面", out)      # 无序号残留机位被清掉
+        self.assertIn("开头，第一人称站定", out)    # 正文完整保留
+
+    def test_cap_dialogue_keeps_ending(self):
+        src = ("开头，甲说；{顾客用中文说：“第一句台词”} {顾客用中文说：“第二句台词”}"
+               " {顾客用中文说：“第三句台词”} {顾客用中文说：“第四句台词”}"
+               "结尾；{企鹅用中文说：“巧克力”} {企鹅用中文说：“哎呦”}")
+        out = self.po.cap_dialogue(src, 8, 2.0)     # 预算 16 字，全集 24 字
+        kept = re.findall(r"用中文说：“([^”]*)”", out)
+        self.assertIn("巧克力", kept)               # 结尾两句受保护
+        self.assertIn("哎呦", kept)
+        self.assertLess(len(kept), 6)
+
+    def test_switches_off_are_noop(self):
+        src = "镜头1：中景；{企鹅用中文说：“一”}"
+        self.assertEqual(self.po.limit_shots(src, 0), src)
+        self.assertEqual(self.po.cap_dialogue(src, 12, 0), src)
