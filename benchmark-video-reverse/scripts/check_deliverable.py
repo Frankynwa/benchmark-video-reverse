@@ -15,6 +15,10 @@
                     或 dataset.videos[].cuts 为 null 却断言 0（未实测冒充实测零）
   4. 播放合计错     —— 表头 "合计 0.0 万播放"（从已废弃的 stats 镜像读），
                     或与 dataset 的 view_count 求和不符
+  5. 角色未溯源     —— roles 只是「黑企鹅/绿企鹅」这类外观名且无 ip；
+                    或有 ip 却没有发布话题
+  6. 投喂版缺方言骨架 —— 有 {@…} 对白却没有"用中文说"，或没有「镜头1：」
+                    —— 机械特征是「绕过 seedance_prompt.build_all_strict 手写」
 
 只依赖标准库；两个账号工作区一起传即可。
 """
@@ -33,6 +37,36 @@ ORPHAN_RANGE = re.compile(r"\d+\.\d+-\s*(?=[\u4e00-\u9fff（(【]|$)")
 EMPTY_PAREN = re.compile(r"（）|\(\s*\)")
 HARD_CUT_CLAIM = re.compile(r"硬切\s*(\d+)\s*处")
 TOTAL_VIEWS = re.compile(r"合计\s*([\d.]+)\s*万播放")
+
+
+# 投喂版方言骨架：手写提示词最容易丢的两样（实测：把 {角色用中文说：…} 写成 {台词}、
+# 把「镜头1：」写成「Shot 1」）。缺任一项 = 不是生成器产出的。
+DIALECT_SPEAKER = "用中文说"
+DIALECT_SHOT = re.compile(r"镜头\s*[1-9一二三四五六七八九]")
+DIALECT_FIRST_FRAME = "作为首帧"
+
+
+def prompt_dialect_fails(text: str) -> list[str]:
+    """逐段落检查「@图片1 作为首帧」开头的投喂版提示词是否保留方言骨架。
+
+    只对含首帧绑定的段落生效，避免误伤档案版/说明文字。
+    """
+    out: list[str] = []
+    for para in re.split(r"\n{2,}", text):
+        if DIALECT_FIRST_FRAME not in para:
+            continue
+        head = para.strip().splitlines()[0][:36]
+        if "{" in para and DIALECT_SPEAKER not in para:
+            out.append(
+                "对白缺说话人方言（段首：" + head + "）"
+                "→ 必须写成 {角色用中文说：台词}，不能只写 {台词}"
+            )
+        if not DIALECT_SHOT.search(para):
+            out.append(
+                "缺镜头序号（段首：" + head + "）"
+                "→ 必须写「镜头1：」「镜头2：…」，不写 Shot、不写时间码"
+            )
+    return out
 
 
 def load_json(p: Path):
@@ -131,6 +165,11 @@ def check_workspace(ws: Path) -> list[str]:
             f"有 IP 但缺发布话题 x{len(has_topics)}（{', '.join(has_topics[:3])}）"
             " → 话题标签是分发入口，补齐 notes.topics 或 dataset.tags"
         )
+
+    # 6) 投喂版缺方言骨架：手写提示词代替生成器产出的机械特征。
+    #    生成器（seedance_prompt.build_all_strict）默认就带「@图片1 作为首帧」+
+    #    「镜头1：」+「{角色用中文说：…}」；缺任一项说明有人绕过生成器手写了。
+    fails.extend(prompt_dialect_fails(text))
 
     return fails
 

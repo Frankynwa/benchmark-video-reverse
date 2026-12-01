@@ -442,3 +442,35 @@ class TestH3Rest(unittest.TestCase):
         self.assertEqual(p["ratio"], "9:16")
         self.assertEqual(p["duration"], 12)
         self.assertIs(p["generate_audio"], False)
+
+class TestPromptDialectGuard(unittest.TestCase):
+    """check_deliverable 第 6 项：投喂版缺方言骨架 = 绕过生成器手写。"""
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "check_deliverable",
+            REPO / "benchmark-video-reverse" / "scripts" / "check_deliverable.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        self.cd = m
+
+    def test_generator_output_passes(self):
+        ok = ("@图片1 作为首帧（人物 @图片1、场景 @图片1）。场景：街边炸鸡摊。"
+              "镜头1：固定机位中景。镜头2：硬切近景。"
+              "{企鹅摊主用中文说：“八百一个”}")
+        self.assertEqual(self.cd.prompt_dialect_fails(ok), [])
+
+    def test_handwritten_bare_dialogue_fails(self):
+        bad = "@图片1 作为首帧。镜头1：固定机位中景。{猜猜我吃哪个} {先递名片}"
+        fails = self.cd.prompt_dialect_fails(bad)
+        self.assertTrue(any("用中文说" in f for f in fails), fails)
+
+    def test_shot_label_missing_fails(self):
+        bad = "@图片1 作为首帧。Shot 1：固定机位中景。{企鹅用中文说：“好”}"
+        fails = self.cd.prompt_dialect_fails(bad)
+        self.assertTrue(any("镜头序号" in f for f in fails), fails)
+
+    def test_prose_without_first_frame_ignored(self):
+        prose = "本片爆点是金砖；台词 {金砖} 出现两次。"
+        self.assertEqual(self.cd.prompt_dialect_fails(prose), [])
