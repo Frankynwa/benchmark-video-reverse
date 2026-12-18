@@ -490,6 +490,31 @@ class TestPromptOptions(unittest.TestCase):
         self.assertIn("压印数字", out.replace("压印压印", "压印"))
         self.assertIn("金砖", out)
 
+    def test_strip_props_preserves_spoken_numbers_and_letters(self):
+        import seedance_prompt as sp
+        hn = {"props": "编号“A-12”的箱子", "beats": [
+            {"action": "读出编号", "lines": ["A-12", "123", "OK"]}]}
+        out = sp.build_strict_from_half({"duration": 5}, hn, strip_text=True)
+        self.assertIn("编号数字的箱子", out)
+        self.assertEqual(re.findall(r"用中文说：“([^”]*)”", out), ["A-12", "123", "OK"])
+
+    def test_legacy_notes_honor_prompt_options(self):
+        from unittest.mock import patch
+        import seedance_prompt as sp
+        v = {"id": "legacy", "duration": 2, "cuts": {"0.25": [1]}}
+        n = {"props": "编号“A-12”的箱子", "subtitle": "开头这句很长、123、好"}
+        with patch.object(sp, "half_notes", return_value={}), patch.object(
+                sp, "notes", return_value={"legacy": n}):
+            original = sp.build_strict(v)
+            out = sp.build_all_strict({"videos": [v]}, max_shots=1, strip_text=True, max_cps=2)["legacy"]
+        self.assertIn("镜头2：", original)
+        self.assertIn("编号“A-12”", original)
+        self.assertIn("开头这句很长", original)
+        self.assertNotIn("镜头2：", out)
+        self.assertNotIn("硬切", out)
+        self.assertIn("编号数字的箱子", out)
+        self.assertEqual(re.findall(r"用中文说：“([^”]*)”", out), ["123", "好"])
+
     def test_limit_shots_merges_tail(self):
         src = ("镜头1：固定机位中景；镜头2：硬切近景；镜头3：低机位仰拍；"
                "镜头4：高机位俯拍；镜头俯拍地面，露出运动鞋；开头，第一人称站定。")

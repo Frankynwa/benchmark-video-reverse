@@ -281,7 +281,11 @@ def build_strict_from_half(v: dict, hn: dict, first_frame: str | None = None, *,
         "不新增文字、水印、Logo、片头片尾；不出现写实人脸；不新增角色；不换场景。",
     ])
     # 投喂版出口消洗：识读文本里带的绝对时间码不进 2.0 提示词（响应镜头序号、不响应时间戳）
-    out = scrub_timecodes(out)
+    return _apply_options(scrub_timecodes(out), v, max_shots, strip_text, max_cps)
+
+
+def _apply_options(out: str, v: dict, max_shots: int, strip_text: bool, max_cps: float) -> str:
+    """两种识读格式共用后处理，默认不改动原始提示词。"""
     if strip_text:
         out = prompt_options.strip_text_props(out)
     if max_shots:
@@ -535,7 +539,8 @@ def build_strict(v: dict, first_frame: str | None = None, *, max_shots: int = 0,
     dialogue = _dialogue_lines(n.get("subtitle") or "")
     speakers = ("画面角色",)  # 旧数据无 who 时不再编造示例剧人设
 
-    if cuts:
+    # 旧版镜头段以句号结尾，只有一镜和两镜两种模板。
+    if cuts and max_shots != 1:
         shot = (f"镜头1：固定机位近景，两个角色左右站位与背景关系不变；"
                 f"镜头2：同一机位在动作转折处切换，全片共 {len(cuts)} 处硬切，"
                 "不推不拉不摇不环绕。")
@@ -582,7 +587,7 @@ def build_strict(v: dict, first_frame: str | None = None, *, max_shots: int = 0,
             "不出现写实人脸；不新增角色；不换场景。",
         ])
 
-    return assemble(0)
+    return _apply_options(assemble(0), v, max_shots, strip_text, max_cps)
 
 
 def build_all_strict(dataset: dict, *, max_shots: int = 0, strip_text: bool = False,
