@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """生成器侧手工干预开关。
 
-这四类改动原先靠人手改生成的 txt（换一条片子就得重来一遍，也是「同一个 skill
+这三类改动原先靠人手改生成的 txt（换一条片子就得重来一遍，也是「同一个 skill
 产出差异大」的根源），现在固化成三个可复用的后处理函数：
 
   strip_text_props  隐去引号内的纯数字/字母道具（"999.9" 价签、编号）
@@ -17,19 +17,18 @@ from __future__ import annotations
 import re
 
 # 引号里的纯数字/字母串（价签、编号、型号）
-_PROP_QUOTED = re.compile(r'["“]([0-9A-Za-z][0-9A-Za-z.．%:／/\- ]{1,15})["”]')
-_PROP_SAMPLE = re.compile(r'["“]([0-9A-Za-z][0-9A-Za-z.．%:／/\- ]{1,15})["”]\s*字样')
+_PROP_QUOTED = r'["“][0-9A-Za-z][0-9A-Za-z.．%:／/\- ]{1,15}["”](?:\s*字样)?'
 _SPOKEN = re.compile(r"[\u4e00-\u9fff0-9A-Za-z]")
 # 镜头语法单元：投喂版是单段落（换行会被消洗掉），按「镜头N：…；」切，不靠空行
 _SHOT_RUN = re.compile(r"(?:镜头(?:\d+)?：[^；]*；)+")
 _SHOT_SEG = re.compile(r"(镜头(\d+)?：[^；]*；)")
 _DIALOGUE = re.compile(r"\{[^{}]*用中文说：“[^”]*”\}")
+_DIALOGUE_OR_PROP = re.compile(rf"(?P<dialogue>{_DIALOGUE.pattern})|{_PROP_QUOTED}")
 
 
 def strip_text_props(text: str) -> str:
-    """「表面压印“999.9”字样」→「表面压印数字」；其余引号内数字串 →「数字」。"""
-    text = _PROP_SAMPLE.sub("数字", text)
-    return _PROP_QUOTED.sub("数字", text)
+    """隐去道具标记，逐字对白里的编号、数字和英文保留原样。"""
+    return _DIALOGUE_OR_PROP.sub(lambda m: m.group("dialogue") or "数字", text)
 
 
 def limit_shots(text: str, max_shots: int) -> str:
